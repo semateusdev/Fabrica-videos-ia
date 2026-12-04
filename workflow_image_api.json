@@ -1,0 +1,194 @@
+{
+  "1": {
+    "inputs": {
+      "unet_name": "sdxl_unet_fp16.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Cargar Modelo de Difusión"
+    }
+  },
+  "2": {
+    "inputs": {
+      "clip_name1": "sdxl_clip_l.safetensors",
+      "clip_name2": "sdxl_clip_g.safetensors",
+      "type": "sdxl",
+      "device": "default"
+    },
+    "class_type": "DualCLIPLoader",
+    "_meta": {
+      "title": "DualCLIPLoader"
+    }
+  },
+  "3": {
+    "inputs": {
+      "lora_name": "timo_sdxl_lora.safetensors",
+      "strength_model": 0.95,
+      "strength_clip": 0,
+      "model": [
+        "1",
+        0
+      ],
+      "clip": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "LoraLoader",
+    "_meta": {
+      "title": "Cargar LoRA"
+    }
+  },
+  "4": {
+    "inputs": {
+      "text": "Interior of a cozy wooden cabin at night, warm fireplace lighting, timo_bear, a young dark chocolate brown spectacled bear with large amber eyes and cream facial markings, sitting on a wooden chair reading a book, cinematic 3D animation",
+      "clip": [
+        "3",
+        1
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "Codificar Texto CLIP (Prompt)"
+    }
+  },
+  "5": {
+    "inputs": {
+      "text": "low quality, blurry, malformed paws, extra fingers, missing fingers, fused fingers, human hands, extra limbs, deformed anatomy, long tail, adult bear, elongated muzzle, small eyes, oversized feet, yellow claws, orange claws, cream belly, white belly, light brown fur, gray fur, plastic texture, fabric texture, plush toy, rigid fur strands, duplicate character, distorted face, inconsistent body proportions, text, watermark",
+      "clip": [
+        "3",
+        1
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "Codificar Texto CLIP (Prompt)"
+    }
+  },
+  "6": {
+    "inputs": {
+      "width": 576,
+      "height": 1024,
+      "batch_size": 1
+    },
+    "class_type": "EmptyLatentImage",
+    "_meta": {
+      "title": "Imagen Latente Vacía"
+    }
+  },
+  "7": {
+    "inputs": {
+      "seed": 47,
+      "steps": 30,
+      "cfg": 7,
+      "sampler_name": "euler_ancestral",
+      "scheduler": "normal",
+      "denoise": 1,
+      "model": [
+        "13",
+        0
+      ],
+      "positive": [
+        "4",
+        0
+      ],
+      "negative": [
+        "5",
+        0
+      ],
+      "latent_image": [
+        "6",
+        0
+      ]
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "KSampler"
+    }
+  },
+  "8": {
+    "inputs": {
+      "vae_name": "sdxl_vae.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Cargar VAE"
+    }
+  },
+  "9": {
+    "inputs": {
+      "samples": [
+        "7",
+        0
+      ],
+      "vae": [
+        "8",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "Decodificación VAE"
+    }
+  },
+  "10": {
+    "inputs": {
+      "filename_prefix": "Timo/test_ipadapter",
+      "images": [
+        "9",
+        0
+      ]
+    },
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "Guardar Imagen"
+    }
+  },
+  "11": {
+    "inputs": {
+      "preset": "PLUS (high strength)",
+      "model": [
+        "3",
+        0
+      ]
+    },
+    "class_type": "IPAdapterUnifiedLoader",
+    "_meta": {
+      "title": "IPAdapter Unified Loader"
+    }
+  },
+  "12": {
+    "inputs": {
+      "image": "Oso Timo sonriente en estudio.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "Cargar Imagen"
+    }
+  },
+  "13": {
+    "inputs": {
+      "weight": 0.6,
+      "start_at": 0.15,
+      "end_at": 1,
+      "weight_type": "standard",
+      "model": [
+        "11",
+        0
+      ],
+      "ipadapter": [
+        "11",
+        1
+      ],
+      "image": [
+        "12",
+        0
+      ]
+    },
+    "class_type": "IPAdapter",
+    "_meta": {
+      "title": "IPAdapter"
+    }
+  }
+}

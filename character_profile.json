@@ -1,0 +1,111 @@
+{
+  "character": "Timo",
+  "rules": {
+    "belly_color": {
+      "criterion": "fur",
+      "accepted": [
+        "dark_brown",
+        "black"
+      ],
+      "allow_hidden": true
+    },
+    "limb_color": {
+      "criterion": "fur",
+      "accepted": [
+        "dark_brown",
+        "black"
+      ],
+      "allow_hidden": true
+    },
+    "chest_size": {
+      "criterion": "identity",
+      "accepted": [
+        "small",
+        "medium"
+      ],
+      "allow_hidden": true
+    },
+    "chest_shape": {
+      "criterion": "identity",
+      "accepted": [
+        "inverted_v",
+        "heart_like"
+      ],
+      "allow_hidden": true
+    },
+    "fur_texture": {
+      "criterion": "fur",
+      "accepted": [
+        "fine_soft",
+        "shaggy"
+      ],
+      "allow_hidden": true
+    },
+    "claw_color": {
+      "criterion": "anatomy",
+      "accepted": [
+        "dark",
+        "brown"
+      ],
+      "allow_hidden": true
+    },
+    "face_mask": {
+      "criterion": "identity",
+      "accepted": [
+        "cream_around_eyes_and_muzzle"
+      ],
+      "allow_hidden": true
+    },
+    "eyes": {
+      "criterion": "identity",
+      "accepted": [
+        "large_brown_or_amber"
+      ],
+      "allow_hidden": true
+    },
+    "body": {
+      "criterion": "anatomy",
+      "accepted": [
+        "compact_rounded"
+      ],
+      "allow_hidden": true
+    },
+    "tail": {
+      "criterion": "anatomy",
+      "accepted": [
+        "short"
+      ],
+      "allow_hidden": true,
+      "critical_values": [
+        "long"
+      ]
+    },
+    "anatomical_defect": {
+      "criterion": "anatomy",
+      "accepted": [
+        "absent"
+      ],
+      "allow_hidden": false,
+      "critical_values": [
+        "present"
+      ]
+    },
+    "duplicate_character": {
+      "criterion": "anatomy",
+      "accepted": [
+        "absent"
+      ],
+      "allow_hidden": false,
+      "critical_values": [
+        "present"
+      ]
+    },
+    "render_style": {
+      "criterion": "style",
+      "accepted": [
+        "stylized_3d"
+      ],
+      "allow_hidden": false
+    }
+  }
+}

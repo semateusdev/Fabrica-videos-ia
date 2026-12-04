@@ -1,0 +1,333 @@
+{
+  "92": {
+    "inputs": {
+      "filename_prefix": "video/MiniMax_H3",
+      "format": "auto",
+      "format.codec": "auto",
+      "codec": "auto",
+      "video-preview": "",
+      "video": [
+        "140:130",
+        0
+      ]
+    },
+    "class_type": "SaveVideo",
+    "_meta": {
+      "title": "Guardar video"
+    }
+  },
+  "115": {
+    "inputs": {
+      "aspect_ratio": "9:16 (Portrait Widescreen)",
+      "megapixels": 0.4,
+      "multiple": 32
+    },
+    "class_type": "ResolutionSelector",
+    "_meta": {
+      "title": "Selector de Resolución"
+    }
+  },
+  "140:119": {
+    "inputs": {
+      "vae_name": "minimax_h3_video_vae_fp16.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Cargar VAE"
+    }
+  },
+  "140:120": {
+    "inputs": {
+      "vae_name": "minimax_h3_audio_vae_fp32.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Cargar VAE"
+    }
+  },
+  "140:121": {
+    "inputs": {
+      "samples": [
+        "140:125",
+        0
+      ],
+      "vae": [
+        "140:120",
+        0
+      ]
+    },
+    "class_type": "VAEDecodeAudio",
+    "_meta": {
+      "title": "VAEDecodeAudio"
+    }
+  },
+  "140:122": {
+    "inputs": {
+      "samples": [
+        "140:125",
+        0
+      ],
+      "vae": [
+        "140:119",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "Decodificación VAE"
+    }
+  },
+  "140:123": {
+    "inputs": {
+      "sampler_name": "res_multistep"
+    },
+    "class_type": "KSamplerSelect",
+    "_meta": {
+      "title": "KSamplerSelect"
+    }
+  },
+  "140:124": {
+    "inputs": {
+      "scheduler": "simple",
+      "steps": [
+        "140:136",
+        0
+      ],
+      "denoise": 1,
+      "model": [
+        "140:135",
+        0
+      ]
+    },
+    "class_type": "BasicScheduler",
+    "_meta": {
+      "title": "ProgramadorBásico"
+    }
+  },
+  "140:125": {
+    "inputs": {
+      "noise": [
+        "140:129",
+        0
+      ],
+      "guider": [
+        "140:126",
+        0
+      ],
+      "sampler": [
+        "140:123",
+        0
+      ],
+      "sigmas": [
+        "140:124",
+        0
+      ],
+      "latent_image": [
+        "140:131",
+        1
+      ]
+    },
+    "class_type": "SamplerCustomAdvanced",
+    "_meta": {
+      "title": "SamplerCustomAdvanced"
+    }
+  },
+  "140:126": {
+    "inputs": {
+      "model": [
+        "140:135",
+        0
+      ],
+      "conditioning": [
+        "140:131",
+        0
+      ]
+    },
+    "class_type": "BasicGuider",
+    "_meta": {
+      "title": "GuíaBásica"
+    }
+  },
+  "140:127": {
+    "inputs": {
+      "unet_name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Cargar Modelo de Difusión"
+    }
+  },
+  "140:128": {
+    "inputs": {
+      "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "type": "minimax",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "Cargar CLIP"
+    }
+  },
+  "140:129": {
+    "inputs": {
+      "noise_seed": 757358688076910
+    },
+    "class_type": "RandomNoise",
+    "_meta": {
+      "title": "Ruido aleatorio"
+    }
+  },
+  "140:130": {
+    "inputs": {
+      "fps": 24,
+      "bit_depth": 8,
+      "color_space": "sRGB",
+      "codec": "none",
+      "images": [
+        "140:122",
+        0
+      ],
+      "audio": [
+        "140:121",
+        0
+      ]
+    },
+    "class_type": "CreateVideo",
+    "_meta": {
+      "title": "Crear video"
+    }
+  },
+  "140:131": {
+    "inputs": {
+      "prompt": "**MASTER VISUAL CONTINUITY — BOGOTÁ TRAM 1942**\n\nCreate a photorealistic historical reconstruction of Bogotá, Colombia, approximately 1942.\n\n### HISTORICAL PERIOD\n\nThe entire sequence takes place in Bogotá around 1942.\n\nEverything visible must belong to the early 1940s.\n\nArchitecture, street design, vehicles, clothing, electrical infrastructure, advertisements, tools, materials and urban details must be historically appropriate to Bogotá in this period.\n\nNo objects, technology, architecture, clothing or vehicles from later decades.\n\n### MAIN CHARACTER — TRAM CONDUCTOR\n\nThe same Colombian male tram conductor appears throughout the sequence.\n\nHe is approximately 40 years old, medium height, medium build, medium tan Colombian skin, clean-shaven, short dark black hair.\n\nHe wears the exact same professional Bogotá tram conductor uniform throughout the entire sequence:\n\n* dark navy-black wool jacket;\n* light cream high-collar shirt;\n* dark structured conductor cap;\n* dark trousers;\n* worn dark leather gloves;\n* simple period-appropriate dark shoes.\n\nThe uniform is practical and slightly worn from daily work.\n\nNever change the character's age, physical build, hairstyle, skin tone or uniform design between shots.\n\nWhen his face is visible, maintain the same facial identity.\n\n### THE TRAM\n\nThe same authentic Bogotá electric tram from approximately 1942 is used throughout the sequence.\n\nThe tram has:\n\n* dark period-appropriate painted exterior;\n* large rectangular windows;\n* wooden interior;\n* aged varnished wooden panels;\n* dark metal structural elements;\n* brass and black mechanical controls;\n* overhead electrical connection;\n* authentic early-1940s tram construction;\n* visible signs of ordinary daily use;\n* slightly worn but well-maintained materials.\n\nThe tram must look like a working public transport vehicle, not a restored museum exhibit.\n\nNever modernize the tram.\n\n### DRIVER'S CABIN\n\nThe driver's position contains authentic mechanical controls from the period.\n\nInclude:\n\n* mechanical control lever;\n* metal handles;\n* black and brass controls;\n* wooden dashboard;\n* front windshield;\n* period electrical equipment;\n* worn wood surfaces;\n* small mechanical details.\n\nThe cabin must remain visually consistent whenever seen.\n\n### BOGOTÁ ENVIRONMENT\n\nCold Bogotá morning.\n\nOvercast sky.\n\nCool humid atmosphere.\n\nSlightly damp streets.\n\nNatural soft morning light.\n\nHistoric streets with tram rails integrated into the roadway.\n\nRepublican-era architecture.\n\nLow and medium-height buildings.\n\nPeriod storefronts.\n\nWooden doors.\n\nStone and brick facades.\n\nOverhead electrical wires.\n\nPedestrians wearing authentic early-1940s Colombian urban clothing.\n\nMen may wear suits, wool jackets, trousers and period hats.\n\nWomen may wear dresses, skirts, coats and period hats appropriate to Bogotá in the early 1940s.\n\nThe city should feel like a real working Colombian city, not a theatrical historical set.\n\n### VISUAL STYLE\n\nPhotorealistic historical reconstruction.\n\nDocumentary realism.\n\nNatural imperfections.\n\nPhysically realistic materials.\n\nAuthentic early-1940s textures.\n\nSubtle 35mm documentary film character.\n\nNatural muted colors.\n\nSoft cold morning light.\n\nRealistic skin texture.\n\nRealistic wood, metal, glass and fabric.\n\nNo fantasy aesthetics.\n\nNo exaggerated cinematic grading.\n\nNo modern digital look.\n\n### CAMERA LANGUAGE\n\nThe sequence intentionally alternates between several perspectives.\n\nPOV shots must represent the conductor's actual eye position.\n\nExterior shots must feel like observational documentary footage from the street.\n\nInterior shots must remain physically connected to the same tram.\n\nCamera movements must be motivated by the scene.\n\nNo impossible camera positions.\n\nNo floating camera.\n\nNo drone shots.\n\nNo extreme cinematic movements.\n\nNo sudden changes in lens characteristics.\n\n### AUDIO CONTINUITY\n\nAudio must always belong to the same historical environment.\n\nAuthentic electric tram sounds.\n\nMetal wheels against rails.\n\nSubtle electrical motor hum.\n\nWooden cabin vibration.\n\nMechanical control clicks.\n\nTram bell.\n\nFootsteps.\n\nDistant conversations.\n\nStreet ambience.\n\nWind.\n\nDistant urban activity.\n\nAll voices are indistinct background ambience unless explicitly requested.\n\nNo narration.\n\nNo modern sounds.\n\nNo music.\n\nNo modern vehicles.\n\nNo modern electronic sounds.\n\n### ABSOLUTE NEGATIVE CONSTRAINTS\n\nNo modern cars.\n\nNo modern buses.\n\nNo motorcycles.\n\nNo modern bicycles.\n\nNo smartphones.\n\nNo modern signs.\n\nNo contemporary advertisements.\n\nNo modern clothing.\n\nNo modern architecture.\n\nNo plastic objects with contemporary appearance.\n\nNo LED lights.\n\nNo modern road markings.\n\nNo modern traffic signals.\n\nNo modern street furniture.\n\nNo futuristic elements.\n\nNo fantasy elements.\n\nNo third-person view when POV is requested.\n\nNo visible camera equipment.\n\nNo text generated by the model unless explicitly required.\n\nMaintain historical authenticity and visual continuity above all else.\n\nCAMERA: exterior three-quarter street-level view from the sidewalk, observing the same tram moving through Bogotá.\nACTION: The same dark 1942 electric tram begins moving along its rails as pedestrians walk beside the street.\nMOVEMENT: smooth forward movement of the tram, pedestrians naturally walking, slight atmospheric movement.\nAUDIO: tram wheels on rails, electric motor hum, bell in the distance, city ambience.",
+      "width": [
+        "115",
+        0
+      ],
+      "height": [
+        "115",
+        1
+      ],
+      "length": [
+        "140:132",
+        1
+      ],
+      "clip": [
+        "140:128",
+        0
+      ],
+      "vae": [
+        "140:119",
+        0
+      ]
+    },
+    "class_type": "MiniMaxH3ImageToVideo",
+    "_meta": {
+      "title": "MiniMax H3 Imagen a Video"
+    }
+  },
+  "140:132": {
+    "inputs": {
+      "expression": "max(5, round(a * 24)) + (5 - (max(5, round(a * 24)) % 17)) % 17",
+      "values.a": [
+        "140:133",
+        0
+      ]
+    },
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "Expresión matemática"
+    }
+  },
+  "140:133": {
+    "inputs": {
+      "value": 7
+    },
+    "class_type": "PrimitiveFloat",
+    "_meta": {
+      "title": "Float (duration)"
+    }
+  },
+  "140:134": {
+    "inputs": {
+      "lora_name": "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+      "strength_model": 1,
+      "model": [
+        "140:127",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "CargadorLoRAModeloSolo"
+    }
+  },
+  "140:135": {
+    "inputs": {
+      "switch": [
+        "140:139",
+        0
+      ],
+      "on_false": [
+        "140:134",
+        0
+      ],
+      "on_true": [
+        "140:127",
+        0
+      ]
+    },
+    "class_type": "ComfySwitchNode",
+    "_meta": {
+      "title": "If/Else Switch (Model)"
+    }
+  },
+  "140:136": {
+    "inputs": {
+      "switch": [
+        "140:139",
+        0
+      ],
+      "on_false": [
+        "140:137",
+        0
+      ],
+      "on_true": [
+        "140:138",
+        0
+      ]
+    },
+    "class_type": "ComfySwitchNode",
+    "_meta": {
+      "title": "If/Else Switch (Steps)"
+    }
+  },
+  "140:137": {
+    "inputs": {
+      "value": 20
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "Int"
+    }
+  },
+  "140:138": {
+    "inputs": {
+      "value": 8
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "Int"
+    }
+  },
+  "140:139": {
+    "inputs": {
+      "value": true
+    },
+    "class_type": "PrimitiveBoolean",
+    "_meta": {
+      "title": "Boolean (Enable Lightning LoRA)"
+    }
+  }
+}

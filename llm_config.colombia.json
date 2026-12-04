@@ -1,0 +1,8 @@
+{
+  "mode": "openrouter",
+  "benchmark": "colombia_creative_replacement_20261204",
+  "remote": {"model": "openai/gpt-6.1-terra", "reasoning_effort": "high", "timeout": 180, "retries": 1},
+  "local": {"model": "isotnek/qwen3.5:9B-Unsloth-UD-Q4_K_XL", "timeout": 600},
+  "limits": {"project": 0.25, "daily": 1.0, "benchmark": 1.0, "concurrency": 1},
+  "tasks": {"creative_plan": {"max_tokens": 4000}, "cinematic_prompt": {"max_tokens": 4000}}
+}

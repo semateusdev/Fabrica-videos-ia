@@ -1,0 +1,1 @@
+{"mode":"local", "local":{"model":"isotnek/qwen3.5:9B-Unsloth-UD-Q4_K_XL","timeout":600}, "tasks":{"creative_plan":{"max_tokens":4000},"cinematic_prompt":{"max_tokens":4000}}}

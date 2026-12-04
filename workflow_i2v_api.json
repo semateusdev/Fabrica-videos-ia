@@ -1,0 +1,369 @@
+{
+  "92": {
+    "inputs": {
+      "filename_prefix": "video/MiniMax_H3",
+      "format": "auto",
+      "format.codec": "auto",
+      "codec": "auto",
+      "video-preview": "",
+      "video": [
+        "105:91",
+        0
+      ]
+    },
+    "class_type": "SaveVideo",
+    "_meta": {
+      "title": "Guardar video"
+    }
+  },
+  "114": {
+    "inputs": {
+      "image": "Osito explorador junto al arroyo.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "Cargar Imagen"
+    }
+  },
+  "115": {
+    "inputs": {
+      "aspect_ratio": "9:16 (Portrait Widescreen)",
+      "megapixels": 0.4,
+      "multiple": 32
+    },
+    "class_type": "ResolutionSelector",
+    "_meta": {
+      "title": "Selector de Resolución"
+    }
+  },
+  "119": {
+    "inputs": {
+      "upscale_method": "nearest-exact",
+      "megapixels": 0.9,
+      "resolution_steps": 32
+    },
+    "class_type": "ImageScaleToTotalPixels",
+    "_meta": {
+      "title": "Escalar Imagen a Total de Pixeles"
+    }
+  },
+  "120": {
+    "inputs": {
+      "image": [
+        "119",
+        0
+      ]
+    },
+    "class_type": "GetImageSize",
+    "_meta": {
+      "title": "Obtener Tamaño de Imagen"
+    }
+  },
+  "105:11": {
+    "inputs": {
+      "vae_name": "minimax_h3_video_vae_fp16.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Cargar VAE"
+    }
+  },
+  "105:24": {
+    "inputs": {
+      "vae_name": "minimax_h3_audio_vae_fp32.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Cargar VAE"
+    }
+  },
+  "105:23": {
+    "inputs": {
+      "samples": [
+        "105:14",
+        0
+      ],
+      "vae": [
+        "105:24",
+        0
+      ]
+    },
+    "class_type": "VAEDecodeAudio",
+    "_meta": {
+      "title": "VAEDecodeAudio"
+    }
+  },
+  "105:10": {
+    "inputs": {
+      "samples": [
+        "105:14",
+        0
+      ],
+      "vae": [
+        "105:11",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "Decodificación VAE"
+    }
+  },
+  "105:17": {
+    "inputs": {
+      "sampler_name": "res_multistep"
+    },
+    "class_type": "KSamplerSelect",
+    "_meta": {
+      "title": "KSamplerSelect"
+    }
+  },
+  "105:9": {
+    "inputs": {
+      "scheduler": "simple",
+      "steps": [
+        "105:123",
+        0
+      ],
+      "denoise": 1,
+      "model": [
+        "105:122",
+        0
+      ]
+    },
+    "class_type": "BasicScheduler",
+    "_meta": {
+      "title": "ProgramadorBásico"
+    }
+  },
+  "105:14": {
+    "inputs": {
+      "noise": [
+        "105:15",
+        0
+      ],
+      "guider": [
+        "105:16",
+        0
+      ],
+      "sampler": [
+        "105:17",
+        0
+      ],
+      "sigmas": [
+        "105:9",
+        0
+      ],
+      "latent_image": [
+        "105:104",
+        1
+      ]
+    },
+    "class_type": "SamplerCustomAdvanced",
+    "_meta": {
+      "title": "SamplerCustomAdvanced"
+    }
+  },
+  "105:16": {
+    "inputs": {
+      "model": [
+        "105:122",
+        0
+      ],
+      "conditioning": [
+        "105:104",
+        0
+      ]
+    },
+    "class_type": "BasicGuider",
+    "_meta": {
+      "title": "GuíaBásica"
+    }
+  },
+  "105:6": {
+    "inputs": {
+      "unet_name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Cargar Modelo de Difusión"
+    }
+  },
+  "105:13": {
+    "inputs": {
+      "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "type": "minimax",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "Cargar CLIP"
+    }
+  },
+  "105:15": {
+    "inputs": {
+      "noise_seed": 757358688076918
+    },
+    "class_type": "RandomNoise",
+    "_meta": {
+      "title": "Ruido aleatorio"
+    }
+  },
+  "105:91": {
+    "inputs": {
+      "fps": 24,
+      "bit_depth": 8,
+      "color_space": "sRGB",
+      "codec": "none",
+      "images": [
+        "105:10",
+        0
+      ],
+      "audio": [
+        "105:23",
+        0
+      ]
+    },
+    "class_type": "CreateVideo",
+    "_meta": {
+      "title": "Crear video"
+    }
+  },
+  "105:104": {
+    "inputs": {
+      "prompt": "Use the provided reference image as the EXACT FIRST FRAME of the video. The video must begin precisely from this image, preserving Timo's appearance, body proportions, facial features, pose, position, environment, lighting, camera angle, and visual style.\n\n**CHARACTER AND VISUAL CONTINUITY**\n\nTimo is a small, short, chubby anthropomorphic Colombian Andean spectacled bear. He has a dark chocolate-brown body, a distinctive cream-colored facial mask and muzzle, large expressive brown eyes, rounded ears with warm orange interiors, and one cream-colored inverted-V marking on his upper chest. Preserve his exact appearance from the reference image throughout the entire video.\n\nTimo is a bear, NOT a raccoon, fox, dog, skunk, or other animal. He must NOT have a long tail. He walks and stands upright on two legs, never on all fours.\n\nMaintain the exact visual rendering style of the reference image. Do not change the character into a different animation style, redesign him, or introduce different textures or proportions.\n\n**SCENE ACTION — 15 SECONDS**\n\n0–3 seconds:\nContinue naturally from the exact first frame. Timo gently completes his current walking step along the forest path beside the small stream. His body movement must be smooth and physically natural. Preserve the original camera composition.\n\n3–7 seconds:\nTimo takes two small, relaxed steps forward, still walking upright on two legs. He briefly looks toward the green vegetation beside the large moss-covered tree. His expression conveys curiosity and wonder. The stream continues flowing naturally in the foreground.\n\n7–11 seconds:\nTimo slows down and stops. He notices something interesting somewhere ahead, slightly outside the camera's current field of view. His eyes widen subtly, his ears become slightly attentive, and he tilts his head with a curious expression. Do not reveal the plant or the fallen branch yet.\n\n11–12 seconds:\nUse a gentle, cinematic camera movement to transition into a medium close-up of Timo's face. Keep his expression curious and friendly.\n\n12–15 seconds:\nHold a stable, three-quarter frontal close-up of Timo. His entire face must be clearly visible: both eyes, both ears, cream facial markings, muzzle, and nose. His eyes remain open and directed slightly toward the interesting discovery. His mouth stays naturally closed with a subtle curious expression.\n\n**FINAL FRAME REQUIREMENT**\n\nThe final three seconds must be almost completely still. No camera movement, no head movement, no blinking, no facial distortion, and no objects crossing in front of his face. The final frame must be sharp, well-lit, and suitable for use as the exact starting reference frame of the next 15-second scene.\n\n**ENVIRONMENT**\n\nA beautiful Colombian Andean cloud forest with a clear shallow stream, moss-covered rocks, lush green vegetation, tropical flowers, large trees, and distant forested mountains. Preserve the environment and warm natural lighting from the reference image. The stream should continue flowing gently.\n\n**AUDIO AND RESTRICTIONS**\n\nOnly natural environmental sounds: gentle flowing water, soft birdsong, subtle forest ambience, and quiet footsteps.\n\nABSOLUTELY NO dialogue, narration, singing, synthetic voices, character voices, or vocalizations from Timo. Timo NEVER speaks. No talking mouth movements. No subtitles, captions, written text, logos, or watermarks.\n\n**FORMAT:** Vertical 9:16, exactly 15 seconds.",
+      "width": [
+        "115",
+        0
+      ],
+      "height": [
+        "115",
+        1
+      ],
+      "length": [
+        "105:107",
+        1
+      ],
+      "clip": [
+        "105:13",
+        0
+      ],
+      "vae": [
+        "105:11",
+        0
+      ],
+      "first_frame": [
+        "114",
+        0
+      ]
+    },
+    "class_type": "MiniMaxH3ImageToVideo",
+    "_meta": {
+      "title": "MiniMax H3 Imagen a Video"
+    }
+  },
+  "105:107": {
+    "inputs": {
+      "expression": "max(5, round(a * 24)) + (5 - (max(5, round(a * 24)) % 17)) % 17",
+      "values.a": [
+        "105:111",
+        0
+      ]
+    },
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "Expresión matemática"
+    }
+  },
+  "105:111": {
+    "inputs": {
+      "value": 10
+    },
+    "class_type": "PrimitiveFloat",
+    "_meta": {
+      "title": "Float (duration)"
+    }
+  },
+  "105:121": {
+    "inputs": {
+      "lora_name": "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+      "strength_model": 1,
+      "model": [
+        "105:6",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "CargadorLoRAModeloSolo"
+    }
+  },
+  "105:122": {
+    "inputs": {
+      "switch": [
+        "105:126",
+        0
+      ],
+      "on_false": [
+        "105:6",
+        0
+      ],
+      "on_true": [
+        "105:121",
+        0
+      ]
+    },
+    "class_type": "ComfySwitchNode",
+    "_meta": {
+      "title": "If/Else Switch (Model)"
+    }
+  },
+  "105:123": {
+    "inputs": {
+      "switch": [
+        "105:126",
+        0
+      ],
+      "on_false": [
+        "105:124",
+        0
+      ],
+      "on_true": [
+        "105:125",
+        0
+      ]
+    },
+    "class_type": "ComfySwitchNode",
+    "_meta": {
+      "title": "If/Else Switch (Steps)"
+    }
+  },
+  "105:124": {
+    "inputs": {
+      "value": 20
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "Int"
+    }
+  },
+  "105:125": {
+    "inputs": {
+      "value": 8
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "Int"
+    }
+  },
+  "105:126": {
+    "inputs": {
+      "value": true
+    },
+    "class_type": "PrimitiveBoolean",
+    "_meta": {
+      "title": "Boolean (Enable Lightning LoRA)"
+    }
+  }
+}

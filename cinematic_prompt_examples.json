@@ -1,0 +1,32 @@
+[
+  {
+    "tags": [
+      "street",
+      "city",
+      "calle",
+      "ciudad",
+      "bogota"
+    ],
+    "prompt": "In Bogota in the 1920s, a woman in a long wool skirt and a modest jacket carries a basket along a narrow stone street. The camera follows at her shoulder in a gentle tracking shot as she passes plaster facades, wooden doors and small balconies. A shopkeeper arranges crates under an awning while another pedestrian crosses behind her. The hem of her skirt moves with each step and leaves stir on a tree beside the pavement. Soft morning light falls across muted cream walls and dark wood, with a cool haze in the distance. Footsteps, a cart wheel and distant street conversation form a quiet ambient soundscape."
+  },
+  {
+    "tags": [
+      "transport",
+      "tram",
+      "tranvia",
+      "station",
+      "street"
+    ],
+    "prompt": "On a Bogota street in the late nineteenth century, a mule pulls a tram slowly along rails set into the roadway. From a low position near the pavement, the camera tracks beside the animal and keeps the tram in a medium-wide frame. The driver wears a dark jacket and brimmed hat, holding the reins steadily. Plastered buildings with timber doors border the street, and a few pedestrians in long skirts and coats pause near a doorway. Harness straps sway and the wheels turn as the tram advances through warm afternoon light. Dust drifts gently around its wheels. Hoofbeats, the creak of wood and subdued street sounds accompany the shot."
+  },
+  {
+    "tags": [
+      "work",
+      "market",
+      "interior",
+      "trabajo",
+      "comercio"
+    ],
+    "prompt": "Inside a small Colombian workshop in the early twentieth century, a craftswoman in a plain blouse and long skirt folds a sheet of paper at a wooden table. The camera holds a close three-quarter view and eases slowly toward her hands. Shelves, stacked paper, a clay cup and a window frame fill the modest plaster-walled room; another worker sorts materials quietly in the background. Diffuse daylight enters through the window, picking out the texture of the paper and the worn tabletop in warm browns and pale cream. Her sleeves shift naturally as she works. Paper rustles, a chair creaks and faint street sounds drift indoors."
+  }
+]
