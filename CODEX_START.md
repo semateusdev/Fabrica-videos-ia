@@ -1,0 +1,1 @@
+Read AGENTS.md, PROJECT_CONTEXT.md, PROJECT_STATUS.md and specs/ before making changes. Preserve Timo, project artifacts, the financial ledger and recovery states. Continue from the current evidence; never claim audiovisual quality acceptance without human review.
