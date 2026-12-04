@@ -1,0 +1,33 @@
+tools/ffmpeg/*.exe
+.gpu-inference.lock
+__pycache__/
+*.pyc
+
+llm_spending.sqlite3*
+*.bak_hybrid
+*.bak_refactor
+
+# Local research and diagnostic traces may include personal paths or retrieved content.
+diagnostic_runs/
+
+# Local environments, media, project state, backups and logs.
+.venv*/
+OneTrainer/
+Personajes/
+proyectos/
+pilot_staging/
+migration_backup_*/
+*.log
+.env
+.env.*
+!.env.example
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+*.gguf
+*.mp4
+*.png
+*.jpg
+*.jpeg
+*.webp
