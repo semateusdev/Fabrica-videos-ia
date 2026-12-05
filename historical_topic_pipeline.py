@@ -152,24 +152,24 @@ def deliver_topic_project(project_dir, audio_settings=None):
         checkpoint=project/'final'/f'video_final_reconstruccion{suffix}.assembly.json'
         if final.is_file() and checkpoint.is_file():
             candidate=json.loads(checkpoint.read_text(encoding='utf-8'))
-            if (candidate.get('presentation_policy')=='disclosure_mute_v1' and candidate.get('clip_sha256')==fingerprints and candidate.get('final_sha256')==_sha(final)
+            if (candidate.get('presentation_policy')=='plain_mute_v1' and candidate.get('clip_sha256')==fingerprints and candidate.get('final_sha256')==_sha(final)
                 and candidate.get('probe')==probe_video(final)):
                 record=candidate; break
             continue
         if final.exists() or checkpoint.exists(): continue
-        probe=assemble(clips,final,audio='mute',disclosure='RECONSTRUCCION GENERADA CON IA'); decode=_decode_video(final)
+        probe=assemble(clips,final,audio='mute'); decode=_decode_video(final)
         record={'schema_version':1,'clip_sha256':fingerprints,'final_sha256':_sha(final),'probe':probe,'decode':decode,
-                'visual_disclosure':'RECONSTRUCCION GENERADA CON IA','presentation_policy':'disclosure_mute_v1','revision':revision}
+                'visual_disclosure':None,'presentation_policy':'plain_mute_v1','revision':revision}
         save_report(checkpoint,record); break
     else: raise FileExistsError('No unambiguous non-overwriting final assembly name was available')
     _decode_video(final)
-    # The disclosed silent assembly remains immutable and is the video source for audio delivery.
+    # The silent assembly remains immutable and is the video source for audio delivery.
     from audio_production import default_settings, produce_audio
     silent_final = final
     silent_record = record
     final, audio_record = produce_audio(project, silent_final, clips, scenes, **(default_settings() if audio_settings is None else audio_settings))
     record = {'schema_version': 2, 'revision': silent_record['revision'],
-              'presentation_policy': 'disclosure_narration_v1',
+              'presentation_policy': 'plain_narration_v1',
               'visual_disclosure': silent_record['visual_disclosure'],
               'silent_assembly': silent_final.relative_to(project).as_posix(),
               'silent_assembly_sha256': silent_record['final_sha256'], **audio_record}
@@ -184,7 +184,7 @@ def deliver_topic_project(project_dir, audio_settings=None):
         raise FileExistsError('Existing delivery script differs; preserve it before assembling')
     if not script_path.exists(): script_path.write_text(script_text,encoding='utf-8')
     manifest={'schema_version':1,'topic':metadata['topic'],'disclosure':'AI-generated historical reconstruction; not archival footage.',
-              'visual_disclosure':'RECONSTRUCCION GENERADA CON IA',
+              'visual_disclosure':None,
               'research':'creative/research.json', 'sources':context['sources'], 'limitations':context['limitations'],
               'scenes':[{'id':scene['id'],'narration_es':scene['narration_es'],'prompt':scene['t2v_prompt_en'],
                          'source_ids':scene.get('source_ids',[]),

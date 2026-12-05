@@ -2,7 +2,7 @@
 
 Build Colombia de Antaño as an illustrative topic-to-video factory. Read PROJECT_CONTEXT.md, PROJECT_STATUS.md and specs/ before changing code. Inspect the checkout and preserve Timo, generated media, project artifacts and financial audit trails. Back up changes; never commit secrets, personal paths, models or generated media.
 
-The default route uses two creative model stages, optional research and direct MiniMax H3 text-to-video. Continue ordinary reconstructions if research fails. Preserve geography and period; avoid unsupported precise claims, never invent citations and record uncertainty. Show an AI-reconstruction disclosure. Do not add generated stills, I2V, visual review loops or mandatory documentary gates to Colombia.
+The default route uses two creative model stages, optional research and direct MiniMax H3 text-to-video. Continue ordinary reconstructions if research fails. Preserve geography and period; avoid unsupported precise claims, never invent citations and record uncertainty. Do not add an on-screen AI disclosure; preserve the requested watermark and narration subtitles. Do not add generated stills, I2V, visual review loops or mandatory documentary gates to Colombia.
 
 Preserve OpenRouter and Ollama integrations, budget reservations, cost tracking, uncertain-outcome recovery and no automatic replay of unknown paid requests. Default Colombia model and reasoning are configurable. Do not purchase services, download large models, change drivers, delete models or overwrite source media. Serialize GPU inference and use bounded timeouts. Verify media with ffprobe and FFmpeg; human review is required for audiovisual quality acceptance.
 

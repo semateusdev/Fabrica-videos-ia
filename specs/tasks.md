@@ -16,3 +16,11 @@
 
 - [x] Add procedural local sound catalog, approximate Timo plans, layered audio-only delivery and normal Timo integration. Technical production and tests are recorded in PROJECT_STATUS.md.
 - [ ] Human listening and synchronization review of the Timo delivery; automated measurements do not establish audiovisual quality.
+
+- [x] Add independent offline channel postproduction, validate both real projects and preserve decoded audio and timing. See PROJECT_STATUS.md for commands, outputs and limitations.
+- [ ] Human review of subtitles, branding placement, audiovisual synchronization and quality.
+- [x] Burn Colombia subtitles into the picture by default, use the supplied transparent watermark in a configurable profile, and verify the real output and audio. See PROJECT_STATUS.md.
+- [x] Reduce subtitle size and verify the new real export and postproduction tests. See PROJECT_STATUS.md.
+- [x] Increase subtitle size slightly, split narration into short estimated-timing phrases, reduce watermark, and verify the real export. See PROJECT_STATUS.md.
+- [x] Replace the original plazas disclosure wording with a shorter AI disclosure and verify the resulting media. See PROJECT_STATUS.md.
+- [x] Remove the on-screen AI notice entirely at the user's request, update future assembly and verify the real export. See PROJECT_STATUS.md.

@@ -17,6 +17,8 @@ Personajes/
 proyectos/
 pilot_staging/
 migration_backup_*/
+postproduction_backup_*/
+postproduction_validation_config.json
 *.log
 .env
 .env.*

@@ -43,14 +43,14 @@ class TopicPipelineTests(unittest.TestCase):
             (root/'proyecto.json').write_text(json.dumps(meta),encoding='utf-8')
             probe={'duration':5,'width':576,'height':1024,'has_audio':False}
             def assemble(clips,output,**kwargs):
-                self.assertEqual(kwargs,{'audio':'mute','disclosure':'RECONSTRUCCION GENERADA CON IA'})
+                self.assertEqual(kwargs,{'audio':'mute'})
                 output.parent.mkdir(exist_ok=True); output.write_bytes(b'final')
                 return probe
             audio_record={'final_sha256':'audiohash','probe':{**probe,'has_audio':True},'decode':'passed'}
             with patch.object(pipeline,'assemble',side_effect=assemble), patch.object(pipeline,'_decode_video',return_value={'ffmpeg_decode':'passed'}), patch.object(pipeline,'probe_video',return_value=probe), patch('audio_production.produce_audio',return_value=(root/'final'/'narrated.mp4',audio_record)):
                 manifest=pipeline.deliver_topic_project(root)
-            self.assertEqual(manifest['visual_disclosure'],'RECONSTRUCCION GENERADA CON IA')
-            self.assertEqual(manifest['final']['presentation_policy'],'disclosure_narration_v1')
+            self.assertIsNone(manifest['visual_disclosure'])
+            self.assertEqual(manifest['final']['presentation_policy'],'plain_narration_v1')
             self.assertTrue(manifest['final']['path'].endswith('narrated.mp4'))
             self.assertTrue(manifest['final']['silent_assembly'].endswith('video_final_reconstruccion.mp4'))
 
