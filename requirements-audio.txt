@@ -1,0 +1,2 @@
+# Optional Colombia narration provider; the Edge endpoint is unofficial.
+edge-tts==7.4.2

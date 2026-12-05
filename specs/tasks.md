@@ -8,3 +8,7 @@
 - [ ] Obtain human audiovisual quality review; automated checks cannot supply this acceptance.
 
 - [x] Verify repository preparation with local-only unittest discovery: 107 tests passed; see PROJECT_STATUS.md.
+
+- [x] Add per-scene cached narration, bounded timing adjustments, original-audio mixing, ducking and non-overwriting checkpoints; integrate only into Colombia delivery.
+- [x] Produce and technically verify the `plazas_50` narrated video, voice samples and repeat reuse; see PROJECT_STATUS.md for commands and measured evidence.
+- [ ] Human listening and audiovisual review, including assessment of original scene audio and voice choice.

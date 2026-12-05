@@ -31,7 +31,7 @@ class TopicPipelineTests(unittest.TestCase):
                 self.assertEqual(resume(root),'done')
                 self.assertEqual(resume.call_count,2)
             self.assertEqual((root/'proyecto.json').read_text(encoding='utf-8'),original)
-    def test_delivery_is_muted_and_has_disclosure(self):
+    def test_delivery_has_narration_and_preserves_disclosed_assembly(self):
         with tempfile.TemporaryDirectory(prefix='topic_') as folder:
             root=self.make_project(folder)
             clip=root/'videos'/'escena_001.mp4'; clip.write_bytes(b'clip')
@@ -46,11 +46,13 @@ class TopicPipelineTests(unittest.TestCase):
                 self.assertEqual(kwargs,{'audio':'mute','disclosure':'RECONSTRUCCION GENERADA CON IA'})
                 output.parent.mkdir(exist_ok=True); output.write_bytes(b'final')
                 return probe
-            with patch.object(pipeline,'assemble',side_effect=assemble), patch.object(pipeline,'_decode_video',return_value={'ffmpeg_decode':'passed'}), patch.object(pipeline,'probe_video',return_value=probe):
+            audio_record={'final_sha256':'audiohash','probe':{**probe,'has_audio':True},'decode':'passed'}
+            with patch.object(pipeline,'assemble',side_effect=assemble), patch.object(pipeline,'_decode_video',return_value={'ffmpeg_decode':'passed'}), patch.object(pipeline,'probe_video',return_value=probe), patch('audio_production.produce_audio',return_value=(root/'final'/'narrated.mp4',audio_record)):
                 manifest=pipeline.deliver_topic_project(root)
             self.assertEqual(manifest['visual_disclosure'],'RECONSTRUCCION GENERADA CON IA')
-            self.assertEqual(manifest['final']['presentation_policy'],'disclosure_mute_v1')
-            self.assertTrue(manifest['final']['path'].endswith('video_final_reconstruccion.mp4'))
+            self.assertEqual(manifest['final']['presentation_policy'],'disclosure_narration_v1')
+            self.assertTrue(manifest['final']['path'].endswith('narrated.mp4'))
+            self.assertTrue(manifest['final']['silent_assembly'].endswith('video_final_reconstruccion.mp4'))
 
     def make_project(self, folder):
         root = Path(folder)

@@ -136,7 +136,7 @@ def generate_topic_project(project_dir):
     return metadata
 
 
-def deliver_topic_project(project_dir):
+def deliver_topic_project(project_dir, audio_settings=None):
     project=Path(project_dir).resolve(); meta_path=project/'proyecto.json'; metadata=json.loads(meta_path.read_text(encoding='utf-8'))
     if metadata.get('pipeline')!=PIPELINE: raise ValueError('Not a topic-to-T2V project')
     scenes=json.loads((project/'escenas.json').read_text(encoding='utf-8'))['scenes']; states={s['id']:s for s in metadata['scenes']}
@@ -163,6 +163,16 @@ def deliver_topic_project(project_dir):
         save_report(checkpoint,record); break
     else: raise FileExistsError('No unambiguous non-overwriting final assembly name was available')
     _decode_video(final)
+    # The disclosed silent assembly remains immutable and is the video source for audio delivery.
+    from audio_production import default_settings, produce_audio
+    silent_final = final
+    silent_record = record
+    final, audio_record = produce_audio(project, silent_final, clips, scenes, **(default_settings() if audio_settings is None else audio_settings))
+    record = {'schema_version': 2, 'revision': silent_record['revision'],
+              'presentation_policy': 'disclosure_narration_v1',
+              'visual_disclosure': silent_record['visual_disclosure'],
+              'silent_assembly': silent_final.relative_to(project).as_posix(),
+              'silent_assembly_sha256': silent_record['final_sha256'], **audio_record}
     delivery=project/'delivery'; delivery.mkdir(exist_ok=True)
     context=json.loads((project/'creative/research.json').read_text(encoding='utf-8'))
     script=['# Guion — reconstrucción con inteligencia artificial','']
