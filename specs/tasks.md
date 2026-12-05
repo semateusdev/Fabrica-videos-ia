@@ -1,5 +1,7 @@
 # Current migration
 
+- [x] Correct corrupted Spanish accents in the production screen and verify the Angular build and tests; see PROJECT_STATUS.md.
+
 - [x] Correct navigation between Resources, Statistics and Settings; verify sequential navigation with Angular router tests.
 - [x] Recover the `velitas_antes` narration and postproduction from its existing scenes; add safe automatic Colombia postproduction, a cancellation checkpoint and sanitized connection diagnostics. Test commands and real-media evidence are in PROJECT_STATUS.md.
 
