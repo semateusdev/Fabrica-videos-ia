@@ -3,7 +3,7 @@
 - [x] Add the local FastAPI backend, SQLite queue and events, controlled media, and documented Angular-facing contracts; see `backend.md`.
 - [x] Exercise the running server with real project metadata, range streaming, a cached offline postproduction job and WebSocket events. See `PROJECT_STATUS.md` for commands and evidence.
 - [x] Test interrupted-state restart and duplicate protection; no interrupted operation was automatically replayed.
-- [ ] Repeat full regression after the independently held GPU lock is released; the attempted run encountered seven lock-related errors.
+- [x] Repeat full regression after release of the GPU lock: local-only unittest discovery passed all 113 tests; see PROJECT_STATUS.md.
 
 - [x] Implement the two-stage creative path with optional research and ledger-backed OpenRouter calls.
 - [x] Run real illustrative planning for the original and five representative topics without research.
