@@ -30,6 +30,7 @@ postproduction_validation_config.json
 *.gguf
 *.mp4
 *.png
+!branding/colombia_antano.png
 *.jpg
 *.jpeg
 *.webp
