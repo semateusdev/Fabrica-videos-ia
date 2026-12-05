@@ -12,3 +12,4 @@
 - [x] Add per-scene cached narration, bounded timing adjustments, original-audio mixing, ducking and non-overwriting checkpoints; integrate only into Colombia delivery.
 - [x] Produce and technically verify the `plazas_50` narrated video, voice samples and repeat reuse; see PROJECT_STATUS.md for commands and measured evidence.
 - [ ] Human listening and audiovisual review, including assessment of original scene audio and voice choice.
+- [x] Set Jorge as the configurable default voice for future Colombia deliveries; verify the default and override, and run the audio and topic pipeline tests (8 passed).

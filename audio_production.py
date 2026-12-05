@@ -52,7 +52,7 @@ class EdgeTTS:
 
 def default_settings():
     return {'provider_name': os.environ.get('COLOMBIA_TTS_PROVIDER', 'edge-tts'),
-            'voice': os.environ.get('COLOMBIA_TTS_VOICE', 'es-CO-SalomeNeural'),
+            'voice': os.environ.get('COLOMBIA_TTS_VOICE', 'es-MX-JorgeNeural'),
             'ambient_volume': float(os.environ.get('COLOMBIA_AMBIENT_VOLUME', '0.25')),
             'ducking': os.environ.get('COLOMBIA_DUCKING', '1') != '0'}
 
@@ -78,7 +78,7 @@ def voices_and_samples(project, provider=None):
     return colombian
 
 
-def produce_audio(project, base_video, clips, scenes, voice='es-CO-SalomeNeural', ambient_volume=0.25, ducking=True, provider=None, provider_name='edge-tts'):
+def produce_audio(project, base_video, clips, scenes, voice='es-MX-JorgeNeural', ambient_volume=0.25, ducking=True, provider=None, provider_name='edge-tts'):
     project = Path(project).resolve()
     base_video = Path(base_video).resolve()
     clips = [Path(p).resolve() for p in clips]
