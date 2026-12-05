@@ -49,6 +49,10 @@ def plan_project(project_dir, count=2, duration=10):
             story, count=count, duration=duration, channel=channel,
         )
 
+    if channel == 'timo':
+        from audio_production import plan_scene_sounds
+        for scene in scenes:
+            scene['sound_plan'] = plan_scene_sounds(scene, scene['duration_seconds'])
     save_scenes(project_dir, scenes)
 
     print("\nESCENAS GUARDADAS")

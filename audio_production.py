@@ -7,6 +7,9 @@ import math
 import os
 import subprocess
 import tempfile
+import random
+import struct
+import wave
 from pathlib import Path
 
 from historical_assembly import probe_video
@@ -175,6 +178,165 @@ def produce_audio(project, base_video, clips, scenes, voice='es-MX-JorgeNeural',
     return final, record
 
 
+# Timo's profile is deliberately independent of Colombia's narrated delivery.
+TIMO_AUDIO = {'narration': False, 'dialogue': False, 'human_voices': False,
+              'music': False, 'ambience': True, 'effects': True,
+              'original_audio': False, 'ambience_volume': 0.45, 'effects_volume': 0.7}
+
+SOUND_CATEGORIES = ('forest', 'mountain_wind', 'rain', 'river', 'birds', 'insects',
+                    'leaves', 'footsteps_grass', 'footsteps_soil', 'footsteps_rocks',
+                    'footsteps_wood', 'splash', 'jump', 'landing', 'object', 'gentle')
+
+
+def plan_scene_sounds(scene, seconds):
+    """Infer approximate cues from existing scene text, without inference calls."""
+    text = ' '.join(str(scene.get(k, '')) for k in ('prompt', 'image_prompt', 'description', 'action')).lower()
+    seconds = float(seconds)
+    def cue(category, start, length, volume, loop=False):
+        return {'category': category, 'start': round(start, 3), 'duration': round(length, 3),
+                'volume': volume, 'loop': loop, 'fade_in': 0.3 if loop else 0.025,
+                'fade_out': 0.4 if loop else 0.08}
+    ambience = [cue('forest', 0, seconds, 0.55, True)]
+    for words, category in [(('waterfall', 'river', 'stream', 'río', 'agua'), 'river'),
+                            (('rain', 'lluvia'), 'rain'), (('mountain', 'wind', 'montaña', 'viento'), 'mountain_wind')]:
+        if any(w in text for w in words): ambience.append(cue(category, 0, seconds, 0.35, True))
+    effects = []
+    if any(w in text for w in ('walk', 'step', 'camina', 'pasea', 'path')):
+        category = 'footsteps_rocks' if any(w in text for w in ('rocky', 'rocks', 'rocas')) else 'footsteps_wood' if 'wooden' in text else 'footsteps_grass' if any(w in text for w in ('grass', 'moss', 'forest')) else 'footsteps_soil'
+        for n in range(min(4, max(1, int(seconds // 1.2)))):
+            start = 0.6 + n * 0.85
+            if start + 0.3 < seconds: effects.append(cue(category, start, 0.3, 0.8))
+    for words, category in [(('jump', 'salta'), 'jump'), (('land', 'aterriza'), 'landing'),
+                            (('splash', 'salpica'), 'splash'), (('touch', 'pick up', 'toma', 'toca'), 'object'),
+                            (('leaves', 'foliage', 'hojas'), 'leaves')]:
+        if any(w in text for w in words): effects.append(cue(category, seconds * 0.45, min(0.7, seconds * 0.4), 0.6))
+    return {'timing': 'approximate; video frames not inspected', 'ambience': ambience, 'effects': effects}
+
+
+def starter_asset(folder, category, variation=0):
+    """Deterministic original synthesized sound; no samples or model dependencies."""
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f'{category}_{variation}_v1.wav'
+    if target.exists(): return target
+    rate = 16000
+    continuous = category in ('forest', 'mountain_wind', 'rain', 'river', 'insects')
+    length = 4.0 if continuous else 0.55
+    rng = random.Random(f'original-sound-v1:{category}:{variation}')
+    state = 0.0
+    samples = bytearray()
+    for i in range(int(rate * length)):
+        t = i / rate
+        noise = rng.uniform(-1, 1)
+        state = 0.94 * state + 0.06 * noise
+        if continuous:
+            value = state * (0.8 + 0.2 * math.sin(2 * math.pi * 0.23 * t))
+            if category in ('rain', 'river'): value += noise * 0.10
+            if category == 'forest': value += 0.035 * math.sin(2 * math.pi * (1300 + 180 * math.sin(t * 4)) * t) * max(0, math.sin(t * 3)) ** 12
+        else:
+            envelope = math.exp(-t * (8 if category.startswith('footsteps') else 5))
+            tone = math.sin(2 * math.pi * (120 + variation * 35 + (350 if category in ('birds', 'gentle', 'jump') else 0)) * t)
+            value = (0.65 * state + 0.15 * noise + 0.25 * tone) * envelope
+        samples += struct.pack('<h', max(-32767, min(32767, int(value * 20000))))
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        output = Path(tmp) / 'sound.wav'
+        with wave.open(str(output), 'wb') as wav:
+            wav.setparams((1, 2, rate, 0, 'NONE', 'not compressed'))
+            wav.writeframes(samples)
+        try: os.link(output, target)
+        except FileExistsError: pass
+    return target
+
+
+def sound_asset(project, category, variation):
+    if category not in SOUND_CATEGORIES: return None
+    # User imports are categorized by directory, and can be WAV, MP3 or FLAC.
+    directory = Path(project) / 'audio' / 'library' / category
+    candidates = sorted(p for p in directory.glob('*') if p.is_file() and p.suffix.lower() in ('.wav', '.mp3', '.flac'))
+    if candidates: return candidates[variation % len(candidates)]
+    return starter_asset(Path(project) / 'audio' / 'starter', category, variation % 2)
+
+
+def deliver_timo_audio(project, settings=None):
+    project = Path(project).resolve()
+    meta = json.loads((project / 'proyecto.json').read_text(encoding='utf-8'))
+    if meta.get('channel') != 'timo': raise ValueError('Expected a Timo project')
+    settings = {**TIMO_AUDIO, **(settings or {})}
+    if any(settings[k] for k in ('narration', 'dialogue', 'human_voices', 'music')):
+        raise ValueError('Timo does not support voices or music')
+    scenes = sorted(json.loads((project / 'escenas.json').read_text(encoding='utf-8'))['scenes'], key=lambda x: x['id'])
+    if not scenes or any(s['status'] != 'completed' for s in meta['scenes']): raise ValueError('Scenes must be complete')
+    clips = [project / 'videos' / f"escena_{s['id']:03d}.mp4" for s in scenes]
+    base = project / 'final' / 'video_final.mp4'
+    if not base.is_file() or not all(p.is_file() for p in clips): raise FileNotFoundError('Existing final and scene clips are required')
+    lengths = [duration(p) for p in clips]
+    total = duration(base)
+    if abs(sum(lengths) - total) > max(0.3, len(clips) * 0.1): raise ValueError('Scene durations do not match final')
+    plans, events, start = [], [], 0.0
+    counts = {}
+    for scene, length in zip(scenes, lengths):
+        plan = scene.get('sound_plan') or plan_scene_sounds(scene, length)
+        plans.append({'scene_id': scene['id'], 'start': start, 'duration': length, 'plan': plan})
+        for layer in ('ambience', 'effects'):
+            if not settings[layer]: continue
+            for cue in plan.get(layer, []):
+                local_start = max(0.0, float(cue['start']))
+                length_cue = min(float(cue['duration']), length - local_start)
+                if length_cue <= 0: continue
+                category = cue['category']; count = counts.get(category, 0); counts[category] = count + 1
+                asset = sound_asset(project, category, 0 if layer == 'ambience' else count)
+                if not asset: continue
+                events.append({**cue, 'duration': length_cue, 'scene_id': scene['id'], 'scene_start': start,
+                               'absolute_start': start + local_start, 'layer': layer,
+                               'asset': asset.relative_to(project).as_posix(), 'asset_sha256': sha(asset)})
+        start += length
+    # A continuous layer spanning adjacent scenes must not restart at each cut.
+    render_events = []
+    for event in events:
+        previous = next((e for e in render_events if e['layer'] == 'ambience' and
+                         event['layer'] == 'ambience' and e['category'] == event['category'] and
+                         e['asset_sha256'] == event['asset_sha256'] and e['volume'] == event['volume'] and
+                         abs(e['absolute_start'] + e['duration'] - event['absolute_start']) < 0.01), None)
+        if previous:
+            previous['duration'] += event['duration']
+            previous['fade_out'] = event['fade_out']
+        else:
+            render_events.append(dict(event))
+    fingerprint = {'version': 2, 'settings': settings, 'base_sha256': sha(base),
+                   'clip_sha256': [sha(p) for p in clips], 'plans': plans, 'events': events}
+    key = hashlib.sha256(json.dumps(fingerprint, sort_keys=True).encode()).hexdigest()[:20]
+    final = project / 'final' / f'video_sonido_{key}.mp4'
+    checkpoint = final.with_suffix('.audio.json')
+    ffmpeg = resolve_media_tool('ffmpeg')
+    if final.exists() or checkpoint.exists():
+        if not final.is_file() or not checkpoint.is_file(): raise ValueError('Incomplete audio delivery')
+        record = json.loads(checkpoint.read_text(encoding='utf-8'))
+        if record['fingerprint'] != fingerprint or record['final_sha256'] != sha(final): raise ValueError('Audio delivery integrity mismatch')
+        run([ffmpeg, '-nostdin', '-v', 'error', '-i', str(final), '-map', '0', '-f', 'null', '-'])
+        return final, record
+    args = [ffmpeg, '-nostdin', '-v', 'error', '-i', str(base)]
+    filters = []; labels = []
+    for i, event in enumerate(render_events):
+        args += (['-stream_loop', '-1'] if event.get('loop') else []) + ['-i', str(project / event['asset'])]
+        d = event['duration']; fade_in = min(float(event.get('fade_in', 0)), d / 2); fade_out = min(float(event.get('fade_out', 0)), d / 2)
+        volume = float(event['volume']) * float(settings[event['layer'] + '_volume'])
+        delay = round(event['absolute_start'] * 1000)
+        filters.append(f'[{i+1}:a]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=duration={d},asetpts=PTS-STARTPTS,volume={volume},afade=t=in:d={fade_in},afade=t=out:st={d-fade_out}:d={fade_out},adelay={delay}|{delay}[a{i}]')
+        labels.append(f'[a{i}]')
+    if settings['original_audio'] and any(s.get('codec_type') == 'audio' for s in probe(base)['streams']):
+        filters.append('[0:a]aresample=48000,aformat=channel_layouts=stereo[original]'); labels.append('[original]')
+    if not labels: raise ValueError('No audio layers selected or available')
+    filters.append(''.join(labels) + f'amix=inputs={len(labels)}:duration=longest:normalize=0,apad,atrim=duration={total},loudnorm=I=-18:TP=-2:LRA=11,alimiter=limit=0.79:level=false,aresample=48000[out]')
+    with tempfile.TemporaryDirectory(dir=final.parent) as tmp:
+        output = Path(tmp) / 'output.mp4'
+        run(args + ['-filter_complex', ';'.join(filters), '-map', '0:v:0', '-map', '[out]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-n', str(output)])
+        info = probe_video(output)
+        if not info['has_audio'] or abs(info['duration'] - total) > 0.15: raise ValueError('Final stream validation failed')
+        run([ffmpeg, '-nostdin', '-v', 'error', '-i', str(output), '-map', '0', '-f', 'null', '-'])
+        record = {'fingerprint': fingerprint, 'final_sha256': sha(output), 'probe': info, 'decode': 'passed'}
+        os.link(output, final); save(checkpoint, record)
+    return final, record
+
+
 def main():
     defaults = default_settings()
     parser = argparse.ArgumentParser(description='Narrate an existing Colombia project without generating video or plans')
@@ -184,9 +346,20 @@ def main():
     parser.add_argument('--ambient-volume', type=float, default=defaults['ambient_volume'])
     parser.add_argument('--no-ducking', action='store_true')
     parser.add_argument('--samples', action='store_true')
+    parser.add_argument('--original-audio', action='store_true', help='Include original Timo audio only after reviewing its contents')
+    parser.add_argument('--no-effects', action='store_true')
+    parser.add_argument('--timo-ambience-volume', type=float, default=0.45)
+    parser.add_argument('--effects-volume', type=float, default=0.7)
     args = parser.parse_args()
     if args.samples:
         print('\n'.join(voices_and_samples(args.project)))
+        return
+    metadata = json.loads((Path(args.project) / 'proyecto.json').read_text(encoding='utf-8'))
+    if metadata.get('channel') == 'timo':
+        final, _ = deliver_timo_audio(args.project, {'original_audio': args.original_audio,
+                                      'effects': not args.no_effects, 'ambience_volume': args.timo_ambience_volume,
+                                      'effects_volume': args.effects_volume})
+        print(final)
         return
     from historical_topic_pipeline import deliver_topic_project
     manifest = deliver_topic_project(args.project, audio_settings={'provider_name': args.provider, 'voice': args.voice, 'ambient_volume': args.ambient_volume, 'ducking': defaults['ducking'] and not args.no_ducking})

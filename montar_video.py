@@ -87,9 +87,13 @@ def montar_video(project_dir):
 
     output_file = final_dir / "video_final.mp4"
 
+    if output_file.exists():
+        print(f"Usando montaje existente: {output_file}")
+        return output_file
+
     command = [
         resolve_media_tool("ffmpeg"),
-        "-y",
+        "-n",
         "-f", "concat",
         "-safe", "0",
         "-i", str(concat_file),

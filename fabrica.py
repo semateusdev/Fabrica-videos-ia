@@ -50,6 +50,9 @@ def ejecutar_fabrica(
     print("\n[4/4] Montando video final...")
 
     final_video = montar_video(project_dir)
+    if channel == 'timo':
+        from audio_production import deliver_timo_audio
+        final_video, _ = deliver_timo_audio(project_dir)
 
     print("\n" + "=" * 60)
     print("PROYECTO FINALIZADO")
@@ -102,6 +105,9 @@ def reanudar_fabrica(project_dir, validate_images=None):
 
     if not final_video.is_file():
         final_video = montar_video(project_dir)
+    if metadata.get('channel') == 'timo':
+        from audio_production import deliver_timo_audio
+        final_video, _ = deliver_timo_audio(project_dir)
 
     print("\nPROYECTO FINALIZADO")
     print(f"Video: {final_video}")

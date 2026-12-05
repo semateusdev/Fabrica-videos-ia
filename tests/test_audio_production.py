@@ -20,6 +20,33 @@ class SyntheticProvider:
 
 
 class AudioProductionTests(unittest.TestCase):
+    def test_timo_audio_is_cached_and_effects_stay_in_scenes(self):
+        import json
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ('final', 'videos'):
+                (root / name).mkdir()
+            clips = []
+            for i in (1, 2):
+                clip = root / 'videos' / f'escena_{i:03d}.mp4'
+                audio.run([audio.resolve_media_tool('ffmpeg'), '-v', 'error', '-f', 'lavfi', '-i',
+                           'color=c=blue:s=64x64:r=24:d=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', str(clip)])
+                clips.append(clip)
+            assemble(clips, root / 'final' / 'video_final.mp4', width=64, height=64)
+            (root / 'proyecto.json').write_text(json.dumps({'channel': 'timo', 'scenes': [{'id': i, 'status': 'completed'} for i in (1, 2)]}))
+            (root / 'escenas.json').write_text(json.dumps({'scenes': [{'id': 1, 'prompt': 'walking through forest'}, {'id': 2, 'prompt': 'waterfall'}]}))
+            final, record = audio.deliver_timo_audio(root)
+            self.assertTrue(record['probe']['has_audio'])
+            events = record['fingerprint']['events']
+            self.assertTrue(any(e['layer'] == 'effects' for e in events))
+            for event in events:
+                scene = next(p for p in record['fingerprint']['plans'] if p['scene_id'] == event['scene_id'])
+                self.assertLessEqual(event['absolute_start'] + event['duration'], scene['start'] + scene['duration'] + 1e-6)
+            again, _ = audio.deliver_timo_audio(root)
+            self.assertEqual(final, again)
+            changed, _ = audio.deliver_timo_audio(root, {'effects': False})
+            self.assertNotEqual(final, changed)
+
     def test_mix_cache_and_timing_recovery(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
