@@ -21,12 +21,12 @@ def update(job_id, state, error=None, pid=None):
         db.execute('UPDATE jobs SET state=?,updated_at=?,error=?,pid=? WHERE id=?', (state, now(), error, pid, job_id))
     emit(job_id, 'state', {'state': state, 'error': error})
 
-def create(kind, channel, project, source=None, branding=False):
+def create(kind, channel, project, source=None, branding=False, parameters=None):
     job_id = uuid.uuid4().hex
     stamp = now()
     with connect() as db:
-        db.execute('INSERT INTO jobs(id,channel,project,kind,source,branding,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)',
-                   (job_id, channel, project, kind, source, branding, 'queued', stamp, stamp))
+        db.execute('INSERT INTO jobs(id,channel,project,kind,source,branding,state,created_at,updated_at,parameters) VALUES(?,?,?,?,?,?,?,?,?,?)',
+                   (job_id, channel, project, kind, source, branding, 'queued', stamp, stamp, json.dumps(parameters) if parameters else None))
     emit(job_id, 'state', {'state': 'queued'})
     return get(job_id)
 
@@ -92,7 +92,7 @@ class Manager:
                         if scene_states != previous:
                             emit(job_id, 'scene_progress', {'scenes': scene_states})
                             previous = scene_states
-                    except (OSError, ValueError): pass
+                    except Exception: pass  # Project may not exist yet while the engine creates it.
                     time.sleep(.5)
                 code = proc.returncode
                 if get(job_id)['state'] in ('cancelled', 'interrupted'):

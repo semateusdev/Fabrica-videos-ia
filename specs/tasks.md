@@ -1,5 +1,8 @@
 # Current migration
 
+- [x] Implement the first Angular frontend and backend integration; build, unit tests and API-based real-media checks are recorded in PROJECT_STATUS.md.
+- [ ] Complete visual and functional browser acceptance, including all four screenshots and an actual UI-submitted postproduction job; Computer Use browser host was unavailable. See PROJECT_STATUS.md.
+
 - [x] Inspect and record the permanent approved frontend visual reference; see `frontend-design.md` and `PROJECT_STATUS.md`.
 
 - [x] Add the local FastAPI backend, SQLite queue and events, controlled media, and documented Angular-facing contracts; see `backend.md`.

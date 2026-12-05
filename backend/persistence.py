@@ -23,3 +23,5 @@ def initialize():
           WHERE state IN ('queued','running','cancellation_requested','interrupted');
           CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT,
           job_id TEXT NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL);''')
+        if 'parameters' not in {r['name'] for r in db.execute('PRAGMA table_info(jobs)')}:
+            db.execute('ALTER TABLE jobs ADD COLUMN parameters TEXT')

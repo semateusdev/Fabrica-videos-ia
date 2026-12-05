@@ -19,6 +19,16 @@ def main(job_id):
             cancelled = False
     if cancelled:
         emit(job_id, 'state', {'state': 'cancelled'}); return
+    if row['kind'] == 'new_video':
+        import json
+        params = json.loads(row['parameters'])
+        if row['channel'] == 'colombia_antano':
+            from historical_topic_pipeline import produce
+            produce(params['text'], name=row['project'], count=params['scenes'], duration=params['duration'])
+        else:
+            from fabrica import ejecutar_fabrica
+            ejecutar_fabrica(row['channel'], row['project'], params['text'], scenes=params['scenes'], duration=params['duration'])
+        return
     args = command(dict(row))
     sys.argv = args[2:]
     runpy.run_path(args[2], run_name='__main__')

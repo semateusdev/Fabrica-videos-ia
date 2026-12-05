@@ -13,7 +13,7 @@ async def main():
         assert len((await client.get('/api/channels')).json()) >= 2
         projects = (await client.get('/api/projects')).json()
         for channel, project in [('timo','piloto_integral_001'), ('colombia_antano','plazas_50')]:
-            assert {'channel':channel,'project':project} in projects
+            assert any(p['channel'] == channel and p['project'] == project for p in projects)
             detail = (await client.get(f'/api/projects/{channel}/{project}')).json()
             assert detail['scenes']
             items = (await client.get(f'/api/projects/{channel}/{project}/artifacts')).json()

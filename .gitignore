@@ -4,6 +4,11 @@ __pycache__/
 *.pyc
 backend/*.sqlite3*
 backend_backup_*/
+frontend/node_modules/
+frontend/.angular/
+frontend/dist/
+frontend/coverage/
+frontend/screenshots/
 
 llm_spending.sqlite3*
 *.bak_hybrid

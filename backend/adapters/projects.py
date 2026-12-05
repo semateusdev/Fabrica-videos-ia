@@ -30,7 +30,8 @@ def details(channel, project):
     metadata = read_json(path / 'proyecto.json')
     scenes = read_json(path / 'escenas.json').get('scenes', [])
     statuses = {str(x.get('id')): x.get('status') for x in metadata.get('scenes', [])}
-    return {'channel': channel, 'project': project, 'name': metadata.get('name'), 'status': metadata.get('status'),
+    story = path / 'historia.txt'
+    return {'channel': channel, 'project': project, 'name': metadata.get('name'), 'status': metadata.get('status'), 'story': story.read_text(encoding='utf-8') if story.is_file() else '',
             'scenes': [{**s, 'status': statuses.get(str(s.get('id')))} for s in scenes]}
 
 def artifacts(channel, project):

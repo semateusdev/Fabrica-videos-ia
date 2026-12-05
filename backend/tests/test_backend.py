@@ -31,5 +31,14 @@ class BackendTests(unittest.TestCase):
     def test_media_escape(self):
         from backend.adapters.projects import media_path
         with self.assertRaises(Exception): media_path(Path(self.temp.name), '../secret.mp4')
+    def test_new_video_validation_and_duplicate(self):
+        request = {'channel':'colombia_antano', 'project':'test_api_unique_project', 'text':'Tema de prueba', 'scenes':3, 'duration':5}
+        with patch('backend.routes.api.PROJECTS', Path(self.temp.name)):
+            result = self.client.post('/api/jobs/new-video', json=request)
+            self.assertEqual(result.status_code, 202)
+            self.assertEqual(result.json()['state'], 'queued')
+            self.assertEqual(self.client.post('/api/jobs/new-video', json=request).status_code, 409)
+            for name in ('../escape', 'Invalid-Name', '_bad'):
+                self.assertEqual(self.client.post('/api/jobs/new-video', json={**request, 'project':name}).status_code, 422)
 
 if __name__ == '__main__': unittest.main()
