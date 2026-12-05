@@ -1,5 +1,7 @@
 # Active design
 
+All graphical frontend development must follow the permanent approved visual reference and design constraints in `frontend-design.md`; the source reference image is `design-references/approved-ui.png` and is not a runtime asset.
+
 The graphical backend, its API contracts, process isolation, cancellation boundaries and restart recovery are specified in `backend.md`. Existing CLI entry points remain authoritative.
 
 `fabrica.py` routes Colombia to `historical_topic_pipeline.py`; `colombia_creative.py` performs optional research and two structured creative calls via `llm_provider.py` and its persistent ledger. Plans and prompts are checkpointed. The production pipeline builds direct text-only H3 graphs, tracks ComfyUI jobs and preserves completed clips, then uses `historical_assembly.py` and FFmpeg to assemble a final without an on-screen AI notice. Timo keeps its existing route. Model, reasoning and spending limits are configured in `llm_config.colombia.json`.

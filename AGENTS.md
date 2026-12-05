@@ -7,3 +7,5 @@ The default route uses two creative model stages, optional research and direct M
 Preserve OpenRouter and Ollama integrations, budget reservations, cost tracking, uncertain-outcome recovery and no automatic replay of unknown paid requests. Default Colombia model and reasoning are configurable. Do not purchase services, download large models, change drivers, delete models or overwrite source media. Serialize GPU inference and use bounded timeouts. Verify media with ffprobe and FFmpeg; human review is required for audiovisual quality acceptance.
 
 Keep user-facing messages concise and in Spanish; code and specs in English. Record test commands and evidence in PROJECT_STATUS.md and specs/tasks.md. Ask only when a necessary decision blocks progress.
+
+The permanent, authoritative visual reference for all frontend development is `specs/design-references/approved-ui.png`. Inspect it before frontend design work and preserve its futuristic pearl-green identity, composition and hierarchy across the application. See `specs/frontend-design.md`. Keep this reference under version control, but never use it as a runtime asset or background image.

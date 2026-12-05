@@ -1,5 +1,7 @@
 # Current migration
 
+- [x] Inspect and record the permanent approved frontend visual reference; see `frontend-design.md` and `PROJECT_STATUS.md`.
+
 - [x] Add the local FastAPI backend, SQLite queue and events, controlled media, and documented Angular-facing contracts; see `backend.md`.
 - [x] Exercise the running server with real project metadata, range streaming, a cached offline postproduction job and WebSocket events. See `PROJECT_STATUS.md` for commands and evidence.
 - [x] Test interrupted-state restart and duplicate protection; no interrupted operation was automatically replayed.

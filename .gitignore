@@ -33,6 +33,7 @@ postproduction_validation_config.json
 *.mp4
 *.png
 !branding/colombia_antano.png
+!specs/design-references/approved-ui.png
 *.jpg
 *.jpeg
 *.webp
