@@ -6,5 +6,8 @@ export const routes: Routes = [
  {path:'biblioteca',loadComponent:()=>import('./features/library').then(m=>m.LibraryComponent)},
  {path:'estudio',loadComponent:()=>import('./features/studio').then(m=>m.StudioComponent)},
  {path:'estudio/:channel/:project',loadComponent:()=>import('./features/studio').then(m=>m.StudioComponent)},
- {path:':section',loadComponent:()=>import('./features/info').then(m=>m.InfoComponent)},
+ {path:'recursos',data:{section:'recursos'},loadComponent:()=>import('./features/info').then(m=>m.InfoComponent)},
+ {path:'estadisticas',data:{section:'estadisticas'},loadComponent:()=>import('./features/info').then(m=>m.InfoComponent)},
+ {path:'configuracion',data:{section:'configuracion'},loadComponent:()=>import('./features/info').then(m=>m.InfoComponent)},
+ {path:'**',redirectTo:''},
 ];

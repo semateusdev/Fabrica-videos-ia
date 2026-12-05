@@ -1,0 +1,26 @@
+import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { routes } from './app.routes';
+
+describe('informational navigation', () => {
+  it('shows the correct section after navigating between the final menu entries', async () => {
+    TestBed.configureTestingModule({providers:[provideHttpClient(),provideHttpClientTesting(),provideRouter(routes)]});
+    const harness=await RouterTestingHarness.create();
+    const http=TestBed.inject(HttpTestingController);
+    await harness.navigateByUrl('/recursos');
+    expect(harness.routeNativeElement?.textContent).toContain('Recursos del proyecto');
+    await harness.navigateByUrl('/estadisticas');
+    http.expectOne('http://127.0.0.1:8765/api/usage').flush({states:[]});
+    harness.detectChanges();
+    expect(harness.routeNativeElement?.textContent).toContain('Uso financiero registrado');
+    await harness.navigateByUrl('/configuracion');
+    http.expectOne('http://127.0.0.1:8765/api/services').flush({comfyui:{available:true},ollama:{available:false}});
+    http.expectOne('http://127.0.0.1:8765/api/providers').flush({mode:'local',providers:[]});
+    harness.detectChanges();
+    expect(harness.routeNativeElement?.textContent).toContain('Conexión local');
+    http.verify();
+  });
+});

@@ -17,3 +17,5 @@ The same module handles Timo's narration-free profile. Deterministic text matchi
 Subtitle phrases contain up to four words. Their boundaries are estimated proportionally from text lengths within each recorded narration interval; no word-level alignment exists, so phrase timing needs listening review.
 
 For the existing plazas master, `remove_top_label` crops the top 42 pixels and rescales to the original size to remove its embedded notice. This option assumes that master's layout; inspect placement before using it on a different source. It is disabled by default and unavailable for Timo. New Colombia assemblies omit the notice.
+
+The graphical production worker automatically runs existing offline postproduction after a successful Colombia narration delivery, using `branding/colombia_auto_postproduction.json` with watermark and burned subtitles, without the old-master crop. Independent audio-only and postproduction entry points remain available; the legacy crop profile is selected only for the verified matching plazas audio master. Existing sources and prior exports are preserved.

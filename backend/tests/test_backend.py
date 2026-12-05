@@ -40,5 +40,39 @@ class BackendTests(unittest.TestCase):
             self.assertEqual(self.client.post('/api/jobs/new-video', json=request).status_code, 409)
             for name in ('../escape', 'Invalid-Name', '_bad'):
                 self.assertEqual(self.client.post('/api/jobs/new-video', json={**request, 'project':name}).status_code, 422)
+    def test_auto_postproduction_uses_safe_profile_and_honors_cancellation(self):
+        import json
+        from unittest.mock import Mock
+        from backend import worker
+        root = Path(self.temp.name)
+        project = root / 'project'; (project / 'final').mkdir(parents=True)
+        source = project / 'final' / 'narrated.mp4'; source.write_bytes(b'video')
+        (project / 'proyecto.json').write_text(json.dumps({'final_video':'final/narrated.mp4'}), encoding='utf-8')
+        (root / 'branding').mkdir()
+        (root / 'branding' / 'colombia_auto_postproduction.json').write_text(json.dumps({'colombia_antano':{'branding':'brand.png','subtitles':True}}), encoding='utf-8')
+        job = jobs.create('new_video','colombia_antano','sample'); jobs.update(job['id'],'running')
+        with patch.object(worker, 'ROOT', root), patch.object(worker, 'project_path', return_value=project), patch('postproduction.export') as export:
+            worker.finish_colombia(job['id'], job)
+            self.assertEqual(export.call_args.args[1], source.resolve())
+            self.assertNotIn('remove_top_label', export.call_args.args[3])
+            jobs.cancel(job['id'])
+            worker.finish_colombia(job['id'], job)
+            self.assertEqual(export.call_count, 1)
+            self.assertEqual(jobs.get(job['id'])['state'], 'cancelled')
+    def test_sanitized_network_error(self):
+        from backend.worker import safe_error
+        self.assertIn('servicio externo', safe_error(TimeoutError('secret-token')))
+        self.assertNotIn('secret-token', safe_error(TimeoutError('secret-token')))
+    def test_branding_crop_only_for_matching_historical_master(self):
+        import json
+        from backend.adapters.runner import branding_config
+        project = Path(self.temp.name) / 'plazas_50'; (project / 'final').mkdir(parents=True)
+        source = project / 'final' / 'audio.mp4'
+        source.with_suffix('.audio.json').write_text(json.dumps({'fingerprint':{'base_sha256':'original'}}),encoding='utf-8')
+        assembly = project / 'final' / 'video_final_reconstruccion.assembly.json'
+        assembly.write_text(json.dumps({'presentation_policy':'disclosure_mute_v1','final_sha256':'original'}),encoding='utf-8')
+        self.assertEqual(branding_config(project, source).name, 'colombia_postproduction.json')
+        assembly.write_text(json.dumps({'presentation_policy':'plain_mute_v1','final_sha256':'original'}),encoding='utf-8')
+        self.assertEqual(branding_config(project, source).name, 'colombia_auto_postproduction.json')
 
 if __name__ == '__main__': unittest.main()

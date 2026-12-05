@@ -1,5 +1,8 @@
 # Current migration
 
+- [x] Correct navigation between Resources, Statistics and Settings; verify sequential navigation with Angular router tests.
+- [x] Recover the `velitas_antes` narration and postproduction from its existing scenes; add safe automatic Colombia postproduction, a cancellation checkpoint and sanitized connection diagnostics. Test commands and real-media evidence are in PROJECT_STATUS.md.
+
 - [x] Implement the first Angular frontend and backend integration; build, unit tests and API-based real-media checks are recorded in PROJECT_STATUS.md.
 - [ ] Complete visual and functional browser acceptance, including all four screenshots and an actual UI-submitted postproduction job; Computer Use browser host was unavailable. See PROJECT_STATUS.md.
 

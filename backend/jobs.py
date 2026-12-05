@@ -98,8 +98,9 @@ class Manager:
                 if get(job_id)['state'] in ('cancelled', 'interrupted'):
                     continue
                 if code:
-                    update(job_id, 'failed', 'Production process failed; inspect local engine checkpoints')
-                    emit(job_id, 'error', {'message': 'Production process failed; inspect local engine checkpoints'})
+                    if get(job_id)['state'] != 'failed':
+                        update(job_id, 'failed', 'Production process failed; inspect local engine checkpoints')
+                        emit(job_id, 'error', {'message': 'Production process failed; inspect local engine checkpoints'})
                 else:
                     for item in artifacts(job['channel'], job['project']): emit(job_id, 'artifact', item)
                     update(job_id, 'completed')
