@@ -2,6 +2,8 @@ tools/ffmpeg/*.exe
 .gpu-inference.lock
 __pycache__/
 *.pyc
+backend/*.sqlite3*
+backend_backup_*/
 
 llm_spending.sqlite3*
 *.bak_hybrid
