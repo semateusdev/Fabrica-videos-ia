@@ -16,13 +16,15 @@ def frame_count_for_duration(duration):
     return frames
 
 
-def build_t2v(scene, project_name, seed=None):
+def build_t2v(scene, project_name, seed=None, generation_format='vertical'):
     graph = copy.deepcopy(json.loads(TEMPLATE.read_text(encoding='utf-8-sig')))
     required={'92':'SaveVideo','140:127':'UNETLoader','140:129':'RandomNoise',
               '140:131':'MiniMaxH3ImageToVideo','140:133':'PrimitiveFloat',
               '140:124':'BasicScheduler','140:126':'BasicGuider'}
     if any(graph.get(k,{}).get('class_type') != kind for k,kind in required.items()):
         raise ValueError('Incompatible MiniMax T2V workflow')
+    from production_strategies import configure_generation_format
+    configure_generation_format(graph, '140:131', generation_format)
     prompt=scene.get('t2v_prompt_en')
     if not isinstance(prompt,str) or not prompt.strip(): raise ValueError('Missing T2V prompt')
     duration=scene.get('duration_seconds')

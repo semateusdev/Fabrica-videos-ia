@@ -60,6 +60,17 @@ def default_settings():
             'ducking': os.environ.get('COLOMBIA_DUCKING', '1') != '0'}
 
 
+def channel_audio_settings(snapshot):
+    """Translate an immutable generic channel snapshot into audio-only options."""
+    return {'provider_name':'edge-tts', 'voice':snapshot.get('audio_voice', 'es-MX-JorgeNeural'),
+            'ambient_volume':snapshot.get('audio_ambient_volume', 0.25) if snapshot.get('original_audio_enabled', True) else 0,
+            'ducking':snapshot.get('audio_ducking', True), 'narration':snapshot.get('narration_enabled', True),
+            'narration_volume':snapshot.get('narration_volume', 1.0), 'loudness_lufs':snapshot.get('audio_loudness_lufs', -16),
+            'ambience_category':snapshot.get('ambience_category', 'none'), 'ambience_volume':snapshot.get('ambience_volume', 0.45),
+            'sound_effects':snapshot.get('sound_effects', False), 'effects_volume':snapshot.get('effects_volume', 0.7),
+            'ambience_asset':snapshot.get('ambience_asset'), 'effect_assets':snapshot.get('effect_assets', {})}
+
+
 def voices_and_samples(project, provider=None):
     import edge_tts
     voices = asyncio.run(asyncio.wait_for(edge_tts.list_voices(), 60))
@@ -81,19 +92,30 @@ def voices_and_samples(project, provider=None):
     return colombian
 
 
-def produce_audio(project, base_video, clips, scenes, voice='es-MX-JorgeNeural', ambient_volume=0.25, ducking=True, provider=None, provider_name='edge-tts'):
+def produce_audio(project, base_video, clips, scenes, voice='es-MX-JorgeNeural', ambient_volume=0.25, ducking=True, provider=None, provider_name='edge-tts', narration=True, narration_volume=1.0, loudness_lufs=-16, ambience_category='none', ambience_volume=0.45, sound_effects=False, effects_volume=0.7, ambience_asset=None, effect_assets=None):
     project = Path(project).resolve()
     base_video = Path(base_video).resolve()
     clips = [Path(p).resolve() for p in clips]
-    if provider is None:
+    if narration and provider is None:
         if provider_name != 'edge-tts': raise ValueError(f'Unknown TTS provider: {provider_name}')
         provider = EdgeTTS()
-    if len(clips) != len(scenes) or not clips or not 0 <= ambient_volume <= 1:
+    if (len(clips) != len(scenes) or not clips or not 0 <= ambient_volume <= 1 or
+            not math.isfinite(narration_volume) or not 0 <= narration_volume <= 2 or
+            not math.isfinite(loudness_lufs) or not -30 <= loudness_lufs <= -10 or
+            ambience_category not in ('none','forest','rain','river','mountain_wind','custom') or
+            (ambience_category == 'custom' and not ambience_asset) or
+            not math.isfinite(ambience_volume) or not 0 <= ambience_volume <= 2 or
+            not math.isfinite(effects_volume) or not 0 <= effects_volume <= 2):
         raise ValueError('Invalid clips, scenes or ambient volume')
     ffmpeg = resolve_media_tool('ffmpeg')
     folder = project / 'audio'; cache = folder / 'narration'; cache.mkdir(parents=True, exist_ok=True)
-    settings = {'provider': provider.name, 'voice': voice, 'ambient_volume': ambient_volume,
+    settings = {'provider': provider.name if narration else 'none', 'voice': voice, 'ambient_volume': ambient_volume,
                 'ducking': ducking, 'max_speed': 1.35, 'version': 1}
+    if not narration: settings['narration'] = False
+    if narration_volume != 1.0: settings['narration_volume'] = narration_volume
+    if loudness_lufs != -16: settings['loudness_lufs'] = loudness_lufs
+    if ambience_category != 'none': settings.update(ambience_category=ambience_category, ambience_volume=ambience_volume)
+    if sound_effects: settings.update(sound_effects=True, effects_volume=effects_volume)
     clip_info = [probe_video(p) for p in clips]
     # Assembly converts each video to 24 fps before concatenation. Its video
     # stream, rather than a possibly longer audio/container duration, defines
@@ -109,7 +131,7 @@ def produce_audio(project, base_video, clips, scenes, voice='es-MX-JorgeNeural',
     if abs(base_info['duration'] - elapsed) > max(0.25, len(clips) / 24):
         raise ValueError('Scene durations do not match the disclosed video')
     records = []
-    for scene, info, start in zip(scenes, clip_info, starts):
+    for scene, info, start in (zip(scenes, clip_info, starts) if narration else ()):
         text = scene.get('narration_es', '').strip()
         if not text: raise ValueError(f"Scene {scene['id']} has no narration")
         key = hashlib.sha256(json.dumps([provider.name, voice, text], ensure_ascii=False).encode()).hexdigest()
@@ -136,9 +158,34 @@ def produce_audio(project, base_video, clips, scenes, voice='es-MX-JorgeNeural',
                         'audio': target.relative_to(project).as_posix(), 'audio_sha256': sha(target),
                         'source_duration': length, 'speed': speed, 'start': start,
                         'end': start + length / speed, 'scene_duration': info['duration']})
+    sound_events = []
+    def add_sound(category, start, length, volume, loop, scene_id=None, asset_override=None):
+        asset = (asset_override or sound_asset(project, category, len(sound_events))).resolve()
+        if not asset.is_relative_to(project / 'audio'):
+            raise ValueError('Sound asset is outside the project audio directory')
+        sound_events.append({'category':category, 'start':start, 'duration':length, 'volume':volume, 'loop':loop,
+                             'scene_id':scene_id, 'asset':asset.relative_to(project).as_posix(), 'asset_sha256':sha(asset)})
+    if ambience_category != 'none':
+        custom = import_channel_sound(project, ambience_asset) if ambience_category == 'custom' else None
+        add_sound(ambience_category, 0.0, base_info['duration'], ambience_volume, True, asset_override=custom)
+    if sound_effects:
+        imported_effects = {}
+        for scene, info, start in zip(scenes, clip_info, starts):
+            plan = plan_scene_sounds({'prompt':scene.get('t2v_prompt_en', scene.get('prompt', ''))}, info['duration'])
+            for cue in plan['effects']:
+                length = min(float(cue['duration']), info['duration'] - float(cue['start']))
+                if length > 0:
+                    name = (effect_assets or {}).get(cue['category'])
+                    if name and name not in imported_effects:
+                        imported_effects[name] = import_channel_sound(project, name)
+                    add_sound(cue['category'], start + float(cue['start']), length,
+                              float(cue['volume']) * effects_volume, False, scene['id'], imported_effects.get(name))
     fingerprint = {'settings': settings, 'base_sha256': sha(base_video), 'clip_sha256': [sha(p) for p in clips], 'narrations': records}
+    if ambience_category != 'none' or sound_effects:
+        fingerprint['sound_events'] = sound_events
+        fingerprint['sound_timing'] = 'approximate; video frames not inspected'
     key = hashlib.sha256(json.dumps(fingerprint, sort_keys=True).encode()).hexdigest()[:20]
-    final = project / 'final' / ('video_narrado_' + key + '.mp4')
+    final = project / 'final' / (('video_narrado_' if narration else 'video_sin_narracion_') + key + '.mp4')
     checkpoint = final.with_suffix('.audio.json')
     if final.exists() or checkpoint.exists():
         if not final.is_file() or not checkpoint.is_file(): raise ValueError('Incomplete audio delivery; inspect before recovery')
@@ -149,21 +196,41 @@ def produce_audio(project, base_video, clips, scenes, voice='es-MX-JorgeNeural',
     args = [ffmpeg, '-nostdin', '-v', 'error', '-i', str(base_video)]
     for clip in clips: args += ['-i', str(clip)]
     for rec in records: args += ['-i', str(project / rec['audio'])]
+    for event in sound_events: args += (['-stream_loop', '-1'] if event['loop'] else []) + ['-i', str(project / event['asset'])]
     filters = []
-    for i, (info, rec) in enumerate(zip(clip_info, records)):
+    for i, info in enumerate(clip_info):
         if info['has_audio']:
             filters.append(f'[{i+1}:a]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=duration={info["duration"]},asetpts=PTS-STARTPTS,afade=t=in:d=0.06,afade=t=out:st={max(0,info["duration"]-0.06)}:d=0.06[e{i}]')
         else:
             filters.append(f'anullsrc=r=48000:cl=stereo,atrim=duration={info["duration"]},asetpts=PTS-STARTPTS[e{i}]')
-        delay = round(rec['start'] * 1000)
-        filters.append(f'[{1+len(clips)+i}:a]aresample=48000,aformat=channel_layouts=stereo,atempo={rec["speed"]:.8f},afade=t=in:d=0.02,afade=t=out:st={max(0,rec["source_duration"]/rec["speed"]-0.03):.6f}:d=0.03,adelay={delay}|{delay}[n{i}]')
+        if narration:
+            rec = records[i]
+            delay = round(rec['start'] * 1000)
+            filters.append(f'[{1+len(clips)+i}:a]aresample=48000,aformat=channel_layouts=stereo,atempo={rec["speed"]:.8f},afade=t=in:d=0.02,afade=t=out:st={max(0,rec["source_duration"]/rec["speed"]-0.03):.6f}:d=0.03,adelay={delay}|{delay}[n{i}]')
     filters.append(''.join(f'[e{i}]' for i in range(len(clips))) + f'concat=n={len(clips)}:v=0:a=1,volume={ambient_volume}[env]')
-    filters.append(''.join(f'[n{i}]' for i in range(len(clips))) + f'amix=inputs={len(clips)}:duration=longest:normalize=0,apad,atrim=duration={base_info["duration"]}[narr]')
-    if ducking and ambient_volume:
-        filters += ['[narr]asplit=2[voice][side]', '[env][side]sidechaincompress=threshold=0.015:ratio=8:attack=20:release=300[bg]', '[bg][voice]amix=inputs=2:duration=first:normalize=0[mix]']
+    background = '[env]'
+    if sound_events:
+        labels = []
+        for i, event in enumerate(sound_events):
+            index = 1 + len(clips) + len(records) + i
+            length = event['duration']; fade_in = min(0.3 if event['loop'] else 0.025, length/2)
+            fade_out = min(0.4 if event['loop'] else 0.08, length/2); delay = round(event['start'] * 1000)
+            filters.append(f'[{index}:a]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=duration={length},asetpts=PTS-STARTPTS,volume={event["volume"]},afade=t=in:d={fade_in},afade=t=out:st={length-fade_out}:d={fade_out},adelay={delay}|{delay}[sound{i}]')
+            labels.append(f'[sound{i}]')
+        filters.append('[env]' + ''.join(labels) + f'amix=inputs={len(labels)+1}:duration=first:normalize=0[background]')
+        background = '[background]'
+    if narration:
+        if narration_volume == 1.0:
+            filters.append(''.join(f'[n{i}]' for i in range(len(clips))) + f'amix=inputs={len(clips)}:duration=longest:normalize=0,apad,atrim=duration={base_info["duration"]}[narr]')
+        else:
+            filters.append(''.join(f'[n{i}]' for i in range(len(clips))) + f'amix=inputs={len(clips)}:duration=longest:normalize=0,apad,atrim=duration={base_info["duration"]},volume={narration_volume}[narr]')
+    if not narration:
+        filters.append(background + 'anull[mix]')
+    elif ducking and (ambient_volume or sound_events):
+        filters += ['[narr]asplit=2[voice][side]', background + '[side]sidechaincompress=threshold=0.015:ratio=8:attack=20:release=300[bg]', '[bg][voice]amix=inputs=2:duration=first:normalize=0[mix]']
     else:
-        filters.append('[env][narr]amix=inputs=2:duration=first:normalize=0[mix]')
-    filters.append('[mix]loudnorm=I=-16:TP=-1.5:LRA=11,alimiter=limit=0.84:level=false,aresample=48000[out]')
+        filters.append(background + '[narr]amix=inputs=2:duration=first:normalize=0[mix]')
+    filters.append(f'[mix]loudnorm=I={loudness_lufs:g}:TP=-1.5:LRA=11,alimiter=limit=0.84:level=false,aresample=48000[out]')
     with tempfile.TemporaryDirectory(dir=final.parent) as tmp:
         output = Path(tmp) / 'output.mp4'
         args += ['-filter_complex', ';'.join(filters), '-map', '0:v:0', '-map', '[out]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-n', str(output)]
@@ -182,6 +249,15 @@ def produce_audio(project, base_video, clips, scenes, voice='es-MX-JorgeNeural',
 TIMO_AUDIO = {'narration': False, 'dialogue': False, 'human_voices': False,
               'music': False, 'ambience': True, 'effects': True,
               'original_audio': False, 'ambience_volume': 0.45, 'effects_volume': 0.7}
+
+
+def timo_channel_audio_settings(snapshot):
+    """Adjust only Timo's existing sound layers; voice and music stay disabled."""
+    return {'ambience':snapshot.get('timo_ambience_enabled', True),
+            'effects':snapshot.get('timo_effects_enabled', True),
+            'ambience_volume':snapshot.get('timo_ambience_volume', 0.45),
+            'effects_volume':snapshot.get('timo_effects_volume', 0.7),
+            'narration':False, 'dialogue':False, 'human_voices':False, 'music':False, 'original_audio':False}
 
 SOUND_CATEGORIES = ('forest', 'mountain_wind', 'rain', 'river', 'birds', 'insects',
                     'leaves', 'footsteps_grass', 'footsteps_soil', 'footsteps_rocks',
@@ -250,10 +326,51 @@ def starter_asset(folder, category, variation=0):
 def sound_asset(project, category, variation):
     if category not in SOUND_CATEGORIES: return None
     # User imports are categorized by directory, and can be WAV, MP3 or FLAC.
-    directory = Path(project) / 'audio' / 'library' / category
-    candidates = sorted(p for p in directory.glob('*') if p.is_file() and p.suffix.lower() in ('.wav', '.mp3', '.flac'))
+    project = Path(project).resolve()
+    audio_root = (project / 'audio').resolve()
+    directory = (audio_root / 'library' / category).resolve()
+    if not audio_root.is_relative_to(project) or not directory.is_relative_to(audio_root):
+        raise ValueError('Sound library is outside the project audio directory')
+    candidates = sorted(p for p in directory.glob('*') if not p.is_symlink() and p.is_file() and
+                        p.suffix.lower() in ('.wav', '.mp3', '.flac') and p.stat().st_size <= 25*1024*1024 and
+                        p.resolve().is_relative_to(directory))
     if candidates: return candidates[variation % len(candidates)]
-    return starter_asset(Path(project) / 'audio' / 'starter', category, variation % 2)
+    starter = (audio_root / 'starter').resolve()
+    if not starter.is_relative_to(audio_root): raise ValueError('Sound cache is outside the project audio directory')
+    asset = starter_asset(starter, category, variation % 2)
+    if asset.is_symlink() or not asset.resolve().is_relative_to(starter): raise ValueError('Invalid sound cache asset')
+    return asset
+
+
+def import_channel_sound(project, name):
+    """Copy a verified immutable channel sound into the project without overwriting."""
+    from backend.channel_assets import sound_path
+    project = Path(project).resolve()
+    source = sound_path(name)
+    root = (project / 'audio' / 'imported').resolve()
+    if not root.is_relative_to(project / 'audio'):
+        raise ValueError('Sound import directory is outside the project')
+    root.mkdir(parents=True, exist_ok=True)
+    target = root / name
+    if target.is_symlink() or not target.resolve().is_relative_to(root):
+        raise ValueError('Invalid sound import target')
+    if target.exists():
+        if sha(target) != name[:64]: raise ValueError('Imported sound has changed')
+        return target
+    with tempfile.NamedTemporaryFile(dir=root, delete=False) as tmp:
+        temporary = Path(tmp.name)
+        try:
+            tmp.write(source.read_bytes()); tmp.flush(); os.fsync(tmp.fileno())
+        except Exception:
+            temporary.unlink(missing_ok=True); raise
+    try:
+        if sha(temporary) != name[:64]: raise ValueError('Channel sound changed during import')
+        try: os.link(temporary, target)
+        except FileExistsError:
+            if target.is_symlink() or sha(target) != name[:64]: raise ValueError('Imported sound has changed')
+    finally:
+        temporary.unlink(missing_ok=True)
+    return target
 
 
 def deliver_timo_audio(project, settings=None):
@@ -324,7 +441,9 @@ def deliver_timo_audio(project, settings=None):
         labels.append(f'[a{i}]')
     if settings['original_audio'] and any(s.get('codec_type') == 'audio' for s in probe(base)['streams']):
         filters.append('[0:a]aresample=48000,aformat=channel_layouts=stereo[original]'); labels.append('[original]')
-    if not labels: raise ValueError('No audio layers selected or available')
+    if not labels:
+        filters.append(f'anullsrc=r=48000:cl=stereo,atrim=duration={total}[silent]')
+        labels.append('[silent]')
     filters.append(''.join(labels) + f'amix=inputs={len(labels)}:duration=longest:normalize=0,apad,atrim=duration={total},loudnorm=I=-18:TP=-2:LRA=11,alimiter=limit=0.79:level=false,aresample=48000[out]')
     with tempfile.TemporaryDirectory(dir=final.parent) as tmp:
         output = Path(tmp) / 'output.mp4'
@@ -341,28 +460,38 @@ def main():
     defaults = default_settings()
     parser = argparse.ArgumentParser(description='Narrate an existing Colombia project without generating video or plans')
     parser.add_argument('project')
-    parser.add_argument('--provider', default=defaults['provider_name'], choices=['edge-tts'])
-    parser.add_argument('--voice', default=defaults['voice'])
-    parser.add_argument('--ambient-volume', type=float, default=defaults['ambient_volume'])
+    parser.add_argument('--provider', choices=['edge-tts'])
+    parser.add_argument('--voice')
+    parser.add_argument('--ambient-volume', type=float)
     parser.add_argument('--no-ducking', action='store_true')
     parser.add_argument('--samples', action='store_true')
     parser.add_argument('--original-audio', action='store_true', help='Include original Timo audio only after reviewing its contents')
     parser.add_argument('--no-effects', action='store_true')
-    parser.add_argument('--timo-ambience-volume', type=float, default=0.45)
-    parser.add_argument('--effects-volume', type=float, default=0.7)
+    parser.add_argument('--timo-ambience-volume', type=float)
+    parser.add_argument('--effects-volume', type=float)
     args = parser.parse_args()
     if args.samples:
         print('\n'.join(voices_and_samples(args.project)))
         return
     metadata = json.loads((Path(args.project) / 'proyecto.json').read_text(encoding='utf-8'))
     if metadata.get('channel') == 'timo':
-        final, _ = deliver_timo_audio(args.project, {'original_audio': args.original_audio,
-                                      'effects': not args.no_effects, 'ambience_volume': args.timo_ambience_volume,
-                                      'effects_volume': args.effects_volume})
+        settings = timo_channel_audio_settings(metadata['channel_snapshot']) if metadata.get('channel_snapshot') else {}
+        if args.original_audio: settings['original_audio'] = True
+        if args.no_effects: settings['effects'] = False
+        if args.timo_ambience_volume is not None: settings['ambience_volume'] = args.timo_ambience_volume
+        if args.effects_volume is not None: settings['effects_volume'] = args.effects_volume
+        final, _ = deliver_timo_audio(args.project, settings)
         print(final)
         return
     from historical_topic_pipeline import deliver_topic_project
-    manifest = deliver_topic_project(args.project, audio_settings={'provider_name': args.provider, 'voice': args.voice, 'ambient_volume': args.ambient_volume, 'ducking': defaults['ducking'] and not args.no_ducking})
+    snapshot = metadata.get('channel_snapshot', {})
+    if snapshot:
+        defaults = channel_audio_settings(snapshot)
+    if args.provider is not None: defaults['provider_name'] = args.provider
+    if args.voice is not None: defaults['voice'] = args.voice
+    if args.ambient_volume is not None: defaults['ambient_volume'] = args.ambient_volume
+    if args.no_ducking: defaults['ducking'] = False
+    manifest = deliver_topic_project(args.project, audio_settings=defaults, reuse_only=True)
     print(manifest['final']['path'])
 
 

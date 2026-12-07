@@ -2,14 +2,25 @@ import json
 import sqlite3
 import urllib.request
 from pathlib import Path
-from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from backend import jobs
 from backend.adapters.projects import CHANNELS, PROJECTS, project_path, media_path, details, artifacts
 from backend.config import ROOT
 from backend.events import after
 from backend.persistence import connect
-from backend.schemas import ProductionRequest, PostproductionRequest, NewProductionRequest
+from backend.schemas import (ProductionRequest, PostproductionRequest, NewProductionRequest, ChannelCreate, ChannelDraft,
+                             ChannelUpdate, ChannelRevision, ChannelDuplicate, ChannelView, ChannelRevisionView,
+                             ChannelTemplateView, StrategyCapability, ChannelModelsView, ChannelAssetPage)
+from backend import channel_registry
+from backend import channel_assets
+from backend import recovery as scene_recovery
+from pydantic import BaseModel, ConfigDict, Field
+
+class SceneRetryConfirmation(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    scene_id: int = Field(ge=1, le=1000)
+    output_absent: bool
 
 router = APIRouter(prefix='/api')
 
@@ -31,21 +42,154 @@ def providers():
     config = load_config()
     return {'mode': config.get('mode'), 'providers': [{'name': key, 'model': config.get(key, {}).get('model'), 'reasoning_effort': config.get(key, {}).get('reasoning_effort')} for key in ('local', 'remote')]}
 
-@router.get('/channels')
-def channels(): return [channel_config(key) for key in CHANNELS]
+@router.get('/llm-options', response_model=ChannelModelsView)
+def llm_options():
+    from llm_provider import configured_channel_models, load_config
+    return {'models': configured_channel_models(load_config())}
 
-@router.get('/channels/{channel}')
+def validate_channel_options(request, channel_id=None):
+    if channel_id != 'timo':
+        from production_strategies import strategy
+        capability = strategy(request.strategy)
+        if not capability['available_for_new_channels'] and channel_id not in ('colombia_antano',):
+            raise HTTPException(422, [{'loc':['body','strategy'], 'msg':'Production strategy is unavailable', 'type':'value_error'}])
+        if request.input_type not in capability['input_types']:
+            raise HTTPException(422, [{'loc':['body','input_type'], 'msg':'Input type is incompatible with the strategy', 'type':'value_error'}])
+        if request.generation_format not in capability['generation_format_ids']:
+            raise HTTPException(422, [{'loc':['body','generation_format'], 'msg':'Generation format is incompatible with the strategy', 'type':'value_error'}])
+        limits = capability['duration_seconds']
+        if not limits['min'] <= request.default_scene_duration <= limits['max']:
+            raise HTTPException(422, [{'loc':['body','default_scene_duration'], 'msg':'Duration is incompatible with the strategy', 'type':'value_error'}])
+        if capability.get('lora_options') and request.i2v_lora not in capability['lora_options']:
+            raise HTTPException(422, [{'loc':['body','i2v_lora'], 'msg':'LoRA is incompatible with the strategy', 'type':'value_error'}])
+    if request.cover: channel_assets.cover_path(request.cover)
+    if request.reference_image: channel_assets.reference_path(request.reference_image)
+    if request.watermark: channel_assets.watermark_path(request.watermark)
+    if request.watermark_enabled and not request.watermark:
+        raise HTTPException(422, [{'loc':['body','watermark'], 'msg':'Watermark image is required when enabled', 'type':'value_error'}])
+    if request.ambience_asset: channel_assets.sound_path(request.ambience_asset)
+    for asset in request.effect_assets.values(): channel_assets.sound_path(asset)
+    if request.llm_provider or request.llm_model or request.llm_reasoning or request.llm_max_tokens is not None:
+        from llm_provider import ProviderError, load_config, validate_channel_llm
+        try: validate_channel_llm(load_config(), request.model_dump())
+        except ProviderError as exc:
+            raise HTTPException(422, [{'loc': ['body', 'llm_model'], 'msg': str(exc), 'type': 'value_error'}]) from None
+
+@router.get('/production-strategies', response_model=list[StrategyCapability])
+def production_strategies():
+    from production_strategies import capabilities
+    return capabilities()
+
+@router.get('/channel-templates', response_model=list[ChannelTemplateView])
+def channel_templates():
+    presets = [
+        ('custom', 'Canal personalizado', {}),
+        ('historical', 'Reconstrucción histórica', {'theme': 'Historia', 'objectives': 'Crear reconstrucciones ilustrativas respetando lugar y época.', 'narrative_tone': 'Cercano y respetuoso'}),
+        ('character', 'Animación de personajes', {'theme': 'Animación', 'input_type': 'story', 'strategy': 'reference_i2v', 'objectives': 'Contar aventuras centradas en personajes.', 'character_consistency': 'Mantener descripciones consistentes en cada escena.'}),
+        ('mystery', 'Misterio y narración', {'theme': 'Misterio', 'objectives': 'Explorar preguntas y misterios sin presentar especulaciones como hechos.', 'narrative_tone': 'Curioso y evocador', 'storytelling_style': 'Planteamiento, exploración y cierre abierto'}),
+    ]
+    return [{'id': ident, 'name': name, 'settings': ChannelDraft(name=name, **options).model_dump()} for ident, name, options in presets]
+
+@router.get('/channels', response_model=list[ChannelView])
+def channels(): return channel_registry.list_channels()
+
+@router.post('/channel-assets/{kind}', status_code=201)
+async def upload_channel_image(kind: str, request: Request):
+    if kind not in ('covers', 'references', 'watermarks', 'sounds'): raise HTTPException(404, 'Asset type not found')
+    content_type = request.headers.get('content-type', '').split(';', 1)[0]
+    valid_types = ('audio/wav', 'audio/x-wav', 'audio/mpeg', 'audio/flac', 'audio/x-flac', 'application/octet-stream') if kind == 'sounds' else ('image/png', 'image/jpeg', 'image/webp')
+    if content_type not in valid_types: raise HTTPException(415, 'Unsupported asset content type')
+    maximum = channel_assets.MAX_SOUND_BYTES if kind == 'sounds' else channel_assets.MAX_BYTES
+    data = bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data) > maximum: raise HTTPException(413, 'Asset is too large')
+    return {'id': channel_assets.save_sound(data) if kind == 'sounds' else channel_assets.save_image(data, kind)}
+
+@router.get('/channel-assets/{kind}', response_model=ChannelAssetPage)
+def list_channel_assets(kind: str, after: str | None = None, limit: int = Query(default=50, ge=1, le=100)):
+    if kind not in ('covers', 'references', 'watermarks', 'sounds'): raise HTTPException(404, 'Asset type not found')
+    return channel_assets.list_assets(kind, after, limit)
+
+@router.get('/channel-assets/{kind}/{name}')
+def get_channel_image(kind: str, name: str):
+    if kind not in ('covers', 'references', 'watermarks', 'sounds'): raise HTTPException(404, 'Asset type not found')
+    path = channel_assets.sound_path(name) if kind == 'sounds' else channel_assets.watermark_path(name) if kind == 'watermarks' else channel_assets.image_path(name, kind)
+    media_type = {'.png':'image/png', '.jpg':'image/jpeg', '.webp':'image/webp', '.wav':'audio/wav', '.mp3':'audio/mpeg', '.flac':'audio/flac'}[path.suffix]
+    return FileResponse(path, media_type=media_type, headers={'X-Content-Type-Options': 'nosniff'})
+
+@router.post('/channels', status_code=201, response_model=ChannelView)
+def create_channel(request: ChannelCreate):
+    validate_channel_options(request, request.id)
+    try: return channel_registry.create(request)
+    except sqlite3.IntegrityError: raise HTTPException(409, 'Channel identifier already exists')
+
+@router.post('/channels/validate')
+def validate_channel(request: ChannelCreate):
+    validate_channel_options(request, request.id)
+    if channel_registry.get(request.id): raise HTTPException(409, 'Channel identifier already exists')
+    return {'valid': True, 'channel': request.model_dump()}
+
+@router.get('/channels/{channel}', response_model=ChannelView)
 def channel_config(channel: str):
-    if channel not in CHANNELS: raise HTTPException(404, 'Channel not found')
-    from postproduction import DEFAULTS
-    descriptions = {'timo': ('Historias de aventura, valores y naturaleza.', 'story', 'I2V y sonido ambiental'), 'colombia_antano': ('Historia, cultura y memoria de Colombia.', 'topic', 'Reconstrucción histórica T2V y narración')}
-    description, input_type, strategy = descriptions[channel]
-    return {'id': channel, 'name': CHANNELS[channel], 'description': description, 'input_type': input_type, 'strategy': strategy, 'postproduction': DEFAULTS[channel]}
+    result = channel_registry.get(channel)
+    if result is None: raise HTTPException(404, 'Channel not found')
+    return result
+
+@router.get('/channels/{channel}/revisions', response_model=list[ChannelRevisionView])
+def channel_revisions(channel: str):
+    try: return channel_registry.revisions(channel)
+    except KeyError: raise HTTPException(404, 'Channel not found')
+
+@router.get('/channels/{channel}/revisions/{revision}', response_model=ChannelRevisionView)
+def channel_revision(channel: str, revision: int):
+    result = next((item for item in channel_revisions(channel) if item['revision'] == revision), None)
+    if result is None: raise HTTPException(404, 'Channel revision not found')
+    return result
+
+@router.post('/channels/{channel}/validate')
+def validate_channel_update(channel: str, request: ChannelUpdate):
+    current = channel_registry.get(channel)
+    if current is None: raise HTTPException(404, 'Channel not found')
+    if current['revision'] != request.revision: raise HTTPException(409, 'Configuration changed; reload before saving')
+    validate_channel_options(request, channel)
+    try: channel_registry.validate_legacy_configuration(channel, request, current)
+    except ValueError as exc:
+        raise HTTPException(422, [{'loc':['body'], 'msg':str(exc), 'type':'value_error'}]) from None
+    return {'valid':True}
+
+@router.put('/channels/{channel}', response_model=ChannelView)
+def update_channel(channel: str, request: ChannelUpdate):
+    validate_channel_options(request, channel)
+    try: return channel_registry.update(channel, request.revision, request)
+    except KeyError: raise HTTPException(404, 'Channel not found')
+    except ValueError as exc: raise HTTPException(422, [{'loc':['body'], 'msg':str(exc), 'type':'value_error'}]) from None
+    except sqlite3.IntegrityError: raise HTTPException(409, 'Configuration changed; reload before saving')
+
+@router.post('/channels/{channel}/duplicate', status_code=201, response_model=ChannelView)
+def duplicate_channel(channel: str, request: ChannelDuplicate):
+    source = channel_config(channel)
+    fields = {key: source[key] for key in ChannelCreate.model_fields if key not in ('id', 'name')}
+    draft = ChannelCreate(id=request.id, name=request.name, **fields)
+    validate_channel_options(draft, draft.id)
+    try: return channel_registry.create(draft)
+    except sqlite3.IntegrityError: raise HTTPException(409, 'Channel identifier already exists')
+
+def set_archived(channel, request, archived):
+    try: return channel_registry.update(channel, request.revision, archived=archived)
+    except KeyError: raise HTTPException(404, 'Channel not found')
+    except sqlite3.IntegrityError: raise HTTPException(409, 'Configuration changed; reload before saving')
+
+@router.post('/channels/{channel}/archive', response_model=ChannelView)
+def archive_channel(channel: str, request: ChannelRevision): return set_archived(channel, request, True)
+
+@router.post('/channels/{channel}/restore', response_model=ChannelView)
+def restore_channel(channel: str, request: ChannelRevision): return set_archived(channel, request, False)
 
 @router.get('/projects')
 def projects():
     result = []
-    for channel in CHANNELS:
+    for channel in (item['id'] for item in channel_registry.list_channels()):
         for p in (PROJECTS / channel).glob('*'):
             if not p.is_dir() or not (p / 'proyecto.json').is_file() or not p.resolve().is_relative_to((PROJECTS / channel).resolve()): continue
             try:
@@ -66,13 +210,18 @@ def project_artifacts(channel: str, project: str): return artifacts(channel, pro
 def media(channel: str, project: str, name: str): return FileResponse(media_path(project_path(channel, project), name), headers={'X-Content-Type-Options': 'nosniff'})
 
 def submit(kind, request):
-    project_path(request.channel, request.project)
+    project = project_path(request.channel, request.project)
     source = getattr(request, 'source', None)
     branding = getattr(request, 'use_channel_branding', False)
     if source: media_path(project_path(request.channel, request.project), source)
     if kind == 'postproduction' and (not source or not source.lower().endswith('.mp4')): raise HTTPException(422, 'An MP4 source is required')
     if branding and request.channel != 'colombia_antano': raise HTTPException(422, 'Branding profile is unavailable for this channel')
-    try: return jobs.create(kind, request.channel, request.project, source, branding)
+    metadata = json.loads((project / 'proyecto.json').read_text(encoding='utf-8'))
+    snapshot = metadata.get('channel_snapshot')
+    parameters = {'project_channel_snapshot': snapshot} if isinstance(snapshot, dict) else None
+    try: return jobs.create(kind, request.channel, request.project, source, branding, parameters, snapshot_channel=True)
+    except LookupError: raise HTTPException(404, 'Channel not found')
+    except ValueError as exc: raise HTTPException(409, str(exc))
     except sqlite3.IntegrityError: raise HTTPException(409, 'Project already has an active or interrupted job')
 
 @router.post('/jobs/video', status_code=202)
@@ -81,8 +230,11 @@ def video(request: ProductionRequest): return submit('video', request)
 @router.post('/jobs/new-video', status_code=202)
 def new_video(request: NewProductionRequest):
     if not request.text.strip(): raise HTTPException(422, 'Text is required')
+    channel_registry.initialize()
     if (PROJECTS / request.channel / request.project).exists(): raise HTTPException(409, 'Project already exists')
-    try: return jobs.create('new_video', request.channel, request.project, parameters={'text': request.text.strip(), 'scenes': request.scenes, 'duration': request.duration})
+    try: return jobs.create('new_video', request.channel, request.project, parameters={'text': request.text.strip(), 'scenes': request.scenes, 'duration': request.duration}, snapshot_channel=True)
+    except LookupError: raise HTTPException(404, 'Channel not found')
+    except ValueError as exc: raise HTTPException(409, str(exc))
     except sqlite3.IntegrityError: raise HTTPException(409, 'Project already has an active or interrupted job')
 @router.post('/jobs/audio', status_code=202)
 def audio(request: ProductionRequest): return submit('audio', request)
@@ -99,6 +251,15 @@ def status(job_id: str):
     result = jobs.get(job_id)
     if not result: raise HTTPException(404, 'Job not found')
     return result
+@router.get('/jobs/{job_id}/diagnosis')
+def job_diagnosis(job_id: str):
+    job = status(job_id)
+    try: return {'diagnosis': scene_recovery.diagnosis(job)}
+    except (OSError, ValueError, HTTPException): return {'diagnosis': None}
+
+@router.post('/jobs/{job_id}/prepare-scene-retry')
+def prepare_scene_retry(job_id: str, request: SceneRetryConfirmation):
+    return scene_recovery.prepare_retry(status(job_id), request.scene_id, request.output_absent)
 @router.post('/jobs/{job_id}/cancel')
 def cancel(job_id: str):
     result = jobs.cancel(job_id)

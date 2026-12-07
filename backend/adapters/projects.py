@@ -7,7 +7,9 @@ from project_manager import CHANNELS
 MEDIA = {'.mp4', '.mov', '.webm', '.wav', '.mp3', '.flac', '.m4a', '.png', '.jpg', '.jpeg', '.webp', '.srt'}
 
 def project_path(channel, project):
-    if channel not in CHANNELS or not project or any(c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-' for c in project):
+    from backend.channel_registry import get
+    if (not channel or any(c not in 'abcdefghijklmnopqrstuvwxyz0123456789_' for c in channel) or
+            get(channel) is None or not project or any(c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-' for c in project)):
         raise HTTPException(404, 'Project not found')
     root = PROJECTS.resolve()
     path = (root / channel / project).resolve()

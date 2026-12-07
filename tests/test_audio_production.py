@@ -44,8 +44,14 @@ class AudioProductionTests(unittest.TestCase):
                 self.assertLessEqual(event['absolute_start'] + event['duration'], scene['start'] + scene['duration'] + 1e-6)
             again, _ = audio.deliver_timo_audio(root)
             self.assertEqual(final, again)
+            snap_default, _ = audio.deliver_timo_audio(root, audio.timo_channel_audio_settings({}))
+            self.assertEqual(final, snap_default)
             changed, _ = audio.deliver_timo_audio(root, {'effects': False})
             self.assertNotEqual(final, changed)
+            silent, silent_record = audio.deliver_timo_audio(root, {'ambience':False, 'effects':False})
+            self.assertTrue(silent_record['probe']['has_audio'])
+            self.assertFalse(silent_record['fingerprint']['settings']['music'])
+            self.assertNotEqual(silent, final)
 
     def test_mix_cache_and_timing_recovery(self):
         with tempfile.TemporaryDirectory() as folder:

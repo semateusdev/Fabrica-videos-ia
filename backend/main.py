@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.exceptions import RequestValidationError
 from backend.config import ORIGINS
 from backend.jobs import Manager
 from backend.routes.api import router
@@ -29,7 +30,15 @@ async def lifespan(app):
     finally: manager.close(); instance.close()
 
 app = FastAPI(title='Local AI Video Factory', version='1.0.0', lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=['GET', 'POST'], allow_headers=['Content-Type', 'Range'])
+app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=['GET', 'POST', 'PUT'], allow_headers=['Content-Type', 'Range'])
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    # Invalid input can contain credentials; never echo the submitted values.
+    return JSONResponse(status_code=422, content={'detail': [
+        {'loc': error['loc'], 'msg': error['msg'], 'type': error['type']}
+        for error in exc.errors()
+    ]})
 
 @app.middleware('http')
 async def local_only(request: Request, call_next):

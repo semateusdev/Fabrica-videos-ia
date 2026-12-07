@@ -15,7 +15,7 @@ I2V_WORKFLOW = BASE_DIR / "workflow_i2v_api.json"
 
 COMFYUI_URL = "http://127.0.0.1:8188"
 
-def upload_reference_image(image_path):
+def upload_reference_image(image_path, *, overwrite=True):
     image_path = Path(image_path)
 
     with image_path.open("rb") as image_file:
@@ -30,7 +30,7 @@ def upload_reference_image(image_path):
             },
             data={
                 "type": "input",
-                "overwrite": "true",
+                "overwrite": "true" if overwrite else "false",
             },
             timeout=120,
         )
@@ -39,7 +39,49 @@ def upload_reference_image(image_path):
 
     result = response.json()
 
-    return result["name"]
+    name = result["name"]
+    if not isinstance(name, str) or not name or len(name) > 255 or any(c in name for c in ('/', '\\', '\x00', '\r', '\n')):
+        raise ValueError('Invalid uploaded image name')
+    return name
+
+
+def build_reference_i2v(scene, project_name, uploaded_image, seed=None, lora='turbo', generation_format='vertical'):
+    """Build only the approved existing I2V graph; never accept user graphs."""
+    from historical_t2v_workflow import frame_count_for_duration
+    if not project_name or any(c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-' for c in project_name):
+        raise ValueError('Invalid project name')
+    if not isinstance(uploaded_image, str) or not uploaded_image or any(c in uploaded_image for c in ('/', '\\', '\x00', '\r', '\n')):
+        raise ValueError('Invalid uploaded image name')
+    prompt = scene.get('t2v_prompt_en')
+    if not isinstance(prompt, str) or not prompt.strip(): raise ValueError('Missing I2V prompt')
+    duration = scene.get('duration_seconds')
+    frame_count_for_duration(duration)
+    graph = json.loads(I2V_WORKFLOW.read_text(encoding='utf-8-sig'))
+    required = {'92':'SaveVideo', '114':'LoadImage', '105:104':'MiniMaxH3ImageToVideo',
+                '105:111':'PrimitiveFloat', '105:15':'RandomNoise', '105:121':'LoraLoaderModelOnly'}
+    if any(graph.get(key, {}).get('class_type') != kind for key, kind in required.items()):
+        raise ValueError('Incompatible approved reference I2V workflow')
+    from production_strategies import configure_generation_format
+    configure_generation_format(graph, '105:104', generation_format)
+    if graph['105:104']['inputs'].get('first_frame') != ['114', 0]:
+        raise ValueError('Approved I2V workflow does not use its reference image')
+    if lora not in ('turbo', 'none'):
+        raise ValueError('Unsupported I2V LoRA')
+    if lora == 'none':
+        if (graph.get('105:9', {}).get('class_type') != 'BasicScheduler' or
+                graph.get('105:16', {}).get('class_type') != 'BasicGuider' or
+                graph.get('105:124', {}).get('class_type') != 'PrimitiveInt'):
+            raise ValueError('Incompatible approved reference I2V scheduler')
+        graph['105:9']['inputs'].update(model=['105:6', 0], steps=['105:124', 0])
+        graph['105:16']['inputs']['model'] = ['105:6', 0]
+        for key in ('105:121', '105:122', '105:123', '105:125', '105:126'):
+            graph.pop(key, None)
+    graph['114']['inputs']['image'] = uploaded_image
+    graph['105:104']['inputs']['prompt'] = prompt.strip()
+    graph['105:111']['inputs']['value'] = float(duration)
+    graph['105:15']['inputs']['noise_seed'] = random.randrange(2**32) if seed is None else seed
+    graph['92']['inputs']['filename_prefix'] = f'video/FabricaIA_{project_name}_escena_{scene["id"]:03d}'
+    return graph
 
 
 

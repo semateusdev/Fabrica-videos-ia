@@ -111,6 +111,83 @@ def select_task(config, task, default_model, max_tokens):
     return {**chosen, 'provider': provider, 'model': chosen.get('model', default_model), 'max_tokens': int(chosen.get('max_tokens', max_tokens))}
 
 
+def configured_channel_models(config):
+    """List explicitly configured models without reading credentials or networks."""
+    result = []
+    def valid_model(value):
+        return isinstance(value, str) and 1 <= len(value) <= 200 and re.fullmatch(r'[A-Za-z0-9._:/-]+', value) is not None
+    def add(provider, model, effort=None):
+        if provider not in ('ollama', 'openrouter') or not valid_model(model): return
+        if provider == 'openrouter' and config.get('mode') not in ('openrouter', 'hybrid'): return
+        item = next((x for x in result if x['provider'] == provider and x['model'] == model), None)
+        if item is None:
+            item = {'provider':provider, 'model':model, 'reasoning_levels':[]}
+            result.append(item)
+        if provider == 'openrouter' and effort in ('minimal', 'low', 'medium', 'high', 'xhigh') and effort not in item['reasoning_levels']:
+            item['reasoning_levels'].append(effort)
+    local = config.get('local', {})
+    if isinstance(local, dict): add('ollama', local.get('model'))
+    remote = config.get('remote', {})
+    if isinstance(remote, dict): add('openrouter', remote.get('model'), remote.get('reasoning_effort'))
+    tasks = config.get('tasks', {})
+    if isinstance(tasks, dict):
+        for task, options in tasks.items():
+            if not isinstance(task, str) or not isinstance(options, dict) or not valid_model(options.get('model')): continue
+            try: selected = select_task(config, task, '', 1)
+            except (ProviderError, TypeError, ValueError): continue
+            add(selected['provider'], options['model'], selected.get('reasoning_effort'))
+    return result
+
+
+def validate_channel_llm(config, options):
+    """Restrict choices to existing configuration; never expand remote access."""
+    provider, model = options.get('llm_provider'), options.get('llm_model')
+    effort = options.get('llm_reasoning')
+    if not provider and not model and not effort:
+        return
+    match = next((item for item in configured_channel_models(config)
+                  if item['provider'] == provider and item['model'] == model), None)
+    if match is None:
+        raise ProviderError('The selected provider and model are not configured or enabled')
+    if effort is not None and effort not in match['reasoning_levels']:
+        raise ProviderError('The selected reasoning level is not configured for this model')
+
+
+def select_channel_task(config, task, default_model, max_tokens, options):
+    validate_channel_llm(config, options)
+    original = select_task(config, task, default_model, max_tokens)
+    provider = options.get('llm_provider')
+    if provider:
+        task_config = dict(config.get('tasks', {}).get(task, {}))
+        task_config.update(provider=provider, model=options['llm_model'])
+        # Do not inherit a different model's reasoning default. Keep the
+        # original task setting only when it belongs to this selected model.
+        effort = options.get('llm_reasoning')
+        if provider == 'openrouter' and effort is None:
+            allowed = next(item['reasoning_levels'] for item in configured_channel_models(config)
+                           if item['provider'] == provider and item['model'] == options['llm_model'])
+            candidates = []
+            if original['provider'] == provider and original['model'] == options['llm_model']:
+                candidates.append(original.get('reasoning_effort'))
+            candidates.append(config.get('remote', {}).get('reasoning_effort'))
+            effort = next((candidate for candidate in candidates if candidate in allowed), None)
+        task_config['reasoning_effort'] = effort if provider == 'openrouter' else None
+        tasks = {**config.get('tasks', {}), task: task_config}
+        selected = select_task({**config, 'tasks': tasks}, task, default_model, max_tokens)
+    else:
+        selected = original
+    # Provider-specific defaults must not enlarge the original task cap even
+    # when the channel has not explicitly specified a token limit.
+    selected = {**selected, 'max_tokens': min(original['max_tokens'], selected['max_tokens'])}
+    requested = options.get('llm_max_tokens')
+    if requested is not None:
+        if isinstance(requested, bool) or not isinstance(requested, int) or not 128 <= requested <= 16384:
+            raise ProviderError('Invalid channel output token limit')
+        # A channel can tighten, but not enlarge, the engine's task limit.
+        selected = {**selected, 'max_tokens': min(selected['max_tokens'], requested)}
+    return selected
+
+
 class OpenRouter:
     def __init__(self, ledger, session=requests):
         self.ledger, self.session = ledger, session
@@ -523,10 +600,19 @@ def ollama_generate(instruction, data, schema, config, trace=None, gpu_lock=None
         if trace is not None: trace(record)
 
 
-def generate_json(instruction, data, schema, *, task, default_model, max_tokens, project, trace=None, gpu_lock=None, before_ollama=None):
+def generate_json(instruction, data, schema, *, task, default_model, max_tokens, project, trace=None, gpu_lock=None, before_ollama=None, project_budget=None, channel_llm=None):
     """Route a historical JSON task without exposing provider mechanics to callers."""
     config=load_config()
-    selected=select_task(config,task,default_model,max_tokens)
+    if project_budget is not None:
+        if isinstance(project_budget, bool) or not isinstance(project_budget, (float, int)) or not math.isfinite(project_budget) or project_budget < 0:
+            raise ProviderError('Invalid channel project budget')
+        limits = dict(config.get('limits', {}))
+        current = limits.get('project', 0.25)
+        if isinstance(current, bool) or not isinstance(current, (float, int)) or not math.isfinite(current) or current < 0:
+            raise ProviderError('Invalid global project budget')
+        limits['project'] = min(current, project_budget)
+        config = {**config, 'limits': limits}
+    selected=select_channel_task(config,task,default_model,max_tokens,channel_llm) if channel_llm else select_task(config,task,default_model,max_tokens)
     if selected['provider']=='ollama':
         return ollama_generate(instruction,data,schema,selected,trace,gpu_lock,before_ollama)
     if not project:

@@ -4,6 +4,17 @@ from historical_t2v_workflow import build_t2v,frame_count_for_duration
 
 
 class HistoricalT2VTests(unittest.TestCase):
+    def test_approved_generation_formats_change_only_the_selector(self):
+        scene = {'id':1, 'duration_seconds':3, 't2v_prompt_en':'A historic street'}
+        default = build_t2v(scene, 'test', seed=42)
+        for format_id, expected in [('square', '1:1 (Square)'), ('horizontal', '16:9 (Widescreen)')]:
+            graph = build_t2v(scene, 'test', seed=42, generation_format=format_id)
+            self.assertEqual(graph['115']['inputs']['aspect_ratio'], expected)
+            graph['115']['inputs']['aspect_ratio'] = default['115']['inputs']['aspect_ratio']
+            self.assertEqual(graph, default)
+        with self.assertRaises(ValueError):
+            build_t2v(scene, 'test', generation_format='unsupported')
+
     def test_direct_graph_has_no_image_lora_or_dangling_links(self):
         workflow=build_t2v({'id':1,'duration_seconds':3,'t2v_prompt_en':'A historic street'},'test',seed=42)
         self.assertFalse(any('lora' in node['class_type'].lower() or node['class_type']=='LoadImage' for node in workflow.values()))

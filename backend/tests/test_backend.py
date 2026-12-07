@@ -60,9 +60,17 @@ class BackendTests(unittest.TestCase):
             self.assertEqual(export.call_count, 1)
             self.assertEqual(jobs.get(job['id'])['state'], 'cancelled')
     def test_sanitized_network_error(self):
+        import requests
         from backend.worker import safe_error
         self.assertIn('servicio externo', safe_error(TimeoutError('secret-token')))
         self.assertNotIn('secret-token', safe_error(TimeoutError('secret-token')))
+        request = requests.Request('GET', 'http://127.0.0.1:8188/queue').prepare()
+        error = requests.exceptions.ConnectionError('secret-token', request=request)
+        self.assertIn('ComfyUI', safe_error(error))
+        self.assertNotIn('secret-token', safe_error(error))
+        other = requests.exceptions.ConnectionError('secret-token')
+        self.assertIn('servicio', safe_error(other))
+        self.assertNotIn('secret-token', safe_error(other))
     def test_branding_crop_only_for_matching_historical_master(self):
         import json
         from backend.adapters.runner import branding_config

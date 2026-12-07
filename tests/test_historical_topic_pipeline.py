@@ -2,6 +2,7 @@ import hashlib
 import json
 import tempfile
 import unittest
+import subprocess
 from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import patch
@@ -31,6 +32,47 @@ class TopicPipelineTests(unittest.TestCase):
                 self.assertEqual(resume(root),'done')
                 self.assertEqual(resume.call_count,2)
             self.assertEqual((root/'proyecto.json').read_text(encoding='utf-8'),original)
+
+    def test_generic_formats_preserve_synthetic_source_dimensions(self):
+        from media_tools import resolve_media_tool
+        for fmt, dimensions in [('square', (128, 128)), ('horizontal', (160, 96))]:
+            with self.subTest(fmt=fmt), tempfile.TemporaryDirectory(prefix='topic_format_') as folder:
+                root = self.make_project(folder)
+                clip = root/'videos'/'escena_001.mp4'
+                subprocess.run([resolve_media_tool('ffmpeg'), '-nostdin', '-v', 'error', '-f', 'lavfi', '-i',
+                                f'color=c=black:s={dimensions[0]}x{dimensions[1]}:r=24:d=1', '-c:v', 'libx264',
+                                '-pix_fmt', 'yuv420p', str(clip)], check=True)
+                digest = hashlib.sha256(clip.read_bytes()).hexdigest()
+                meta = json.loads((root/'proyecto.json').read_text(encoding='utf-8'))
+                meta.update(channel='format_test', topic='Fixture', channel_snapshot={'generation_format':fmt, 'id':'format_test', 'strategy':'direct_t2v', 'revision':1})
+                meta['scenes'][0].update(status='completed', clip='videos/escena_001.mp4', clip_sha256=digest,
+                                         requested_duration_seconds=1, generated_duration_seconds=1,
+                                         prompt_id='fixture', workflow_sha256='fixture')
+                (root/'proyecto.json').write_text(json.dumps(meta), encoding='utf-8')
+                from audio_production import default_settings
+                settings = default_settings(); settings.update(narration=False, ambient_volume=0)
+                manifest = pipeline.deliver_topic_project(root, audio_settings=settings)
+                output = root/manifest['final']['silent_assembly']
+                probe = pipeline.probe_video(output)
+                self.assertEqual((probe['width'], probe['height']), dimensions)
+                self.assertEqual(hashlib.sha256(clip.read_bytes()).hexdigest(), digest)
+                with patch.object(pipeline, 'assemble', side_effect=AssertionError('assembly was regenerated')):
+                    pipeline.deliver_topic_project(root, audio_settings=settings, reuse_only=True)
+
+    def test_format_mismatch_blocks_completed_clip_recovery(self):
+        with tempfile.TemporaryDirectory(prefix='topic_format_') as folder:
+            root = self.make_project(folder)
+            clip = root/'videos'/'escena_001.mp4'; clip.write_bytes(b'clip')
+            meta = json.loads((root/'proyecto.json').read_text(encoding='utf-8'))
+            meta.update(channel='format_test', channel_snapshot={'generation_format':'square', 'id':'format_test', 'strategy':'direct_t2v', 'revision':1})
+            meta['scenes'][0].update(status='completed', clip='videos/escena_001.mp4', clip_sha256=hashlib.sha256(b'clip').hexdigest(),
+                                     prompt='historic scene', generated_duration_seconds=5)
+            (root/'proyecto.json').write_text(json.dumps(meta), encoding='utf-8')
+            with patch.object(pipeline, 'probe_video', return_value={'duration':5, 'width':480, 'height':864}), \
+                 patch.object(pipeline, 'submit_workflow') as submit:
+                with self.assertRaisesRegex(ValueError, 'dimensions do not match'):
+                    pipeline.generate_topic_project(root)
+                submit.assert_not_called()
     def test_delivery_has_narration_and_preserves_disclosed_assembly(self):
         with tempfile.TemporaryDirectory(prefix='topic_') as folder:
             root=self.make_project(folder)
@@ -53,6 +95,19 @@ class TopicPipelineTests(unittest.TestCase):
             self.assertEqual(manifest['final']['presentation_policy'],'plain_narration_v1')
             self.assertTrue(manifest['final']['path'].endswith('narrated.mp4'))
             self.assertTrue(manifest['final']['silent_assembly'].endswith('video_final_reconstruccion.mp4'))
+
+    def test_audio_only_does_not_create_missing_assembly(self):
+        with tempfile.TemporaryDirectory(prefix='topic_') as folder:
+            root=self.make_project(folder)
+            clip=root/'videos'/'escena_001.mp4'; clip.write_bytes(b'clip')
+            meta=json.loads((root/'proyecto.json').read_text(encoding='utf-8'))
+            meta['scenes'][0].update({'status':'completed','clip':'videos/escena_001.mp4',
+                                       'clip_sha256':hashlib.sha256(b'clip').hexdigest()})
+            (root/'proyecto.json').write_text(json.dumps(meta),encoding='utf-8')
+            with patch.object(pipeline,'assemble') as assemble:
+                with self.assertRaisesRegex(ValueError, 'Audio-only delivery requires'):
+                    pipeline.deliver_topic_project(root, reuse_only=True)
+                assemble.assert_not_called()
 
     def make_project(self, folder):
         root = Path(folder)

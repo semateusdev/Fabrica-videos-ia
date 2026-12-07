@@ -21,10 +21,51 @@ def update(job_id, state, error=None, pid=None):
         db.execute('UPDATE jobs SET state=?,updated_at=?,error=?,pid=? WHERE id=?', (state, now(), error, pid, job_id))
     emit(job_id, 'state', {'state': state, 'error': error})
 
-def create(kind, channel, project, source=None, branding=False, parameters=None):
+def create(kind, channel, project, source=None, branding=False, parameters=None, *, snapshot_channel=False):
     job_id = uuid.uuid4().hex
     stamp = now()
     with connect() as db:
+        if snapshot_channel:
+            # Capture the current revision and enqueue under one write lock: an
+            # archive or edit cannot slip between validation and insertion.
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute('SELECT c.*,r.config FROM channels c JOIN channel_revisions r ON r.channel_id=c.id AND r.revision=c.revision WHERE c.id=?', (channel,)).fetchone()
+            if not row:
+                raise LookupError('Channel not found')
+            if row['archived']:
+                raise ValueError('Archived channels cannot accept new productions')
+            from backend.channel_registry import normalized_config
+            snapshot = normalized_config(channel, json.loads(row['config']))
+            snapshot.update(id=channel, revision=row['revision'], schema_version=1)
+            if kind == 'new_video' and channel in ('timo', 'colombia_antano') and snapshot.get('generation_format') != 'vertical':
+                raise ValueError('Existing channels retain their vertical generation format')
+            # A resumed project uses its own immutable snapshot, not the
+            # channel's potentially different current strategy or assets.
+            if channel != 'timo' and kind == 'new_video':
+                from production_strategies import strategy
+                capability = strategy(snapshot.get('strategy'))
+                if channel != 'colombia_antano' and not capability['available_for_new_channels']:
+                    raise ValueError('Production strategy is unavailable')
+                if snapshot.get('input_type') not in capability['input_types']:
+                    raise ValueError('Input type is incompatible with the production strategy')
+                if snapshot.get('generation_format') not in capability['generation_format_ids']:
+                    raise ValueError('Generation format is incompatible with the production strategy')
+                if capability.get('lora_options') and snapshot.get('i2v_lora') not in capability['lora_options']:
+                    raise ValueError('LoRA is incompatible with the production strategy')
+                duration = (parameters or {}).get('duration')
+                limits = capability['duration_seconds']
+                if type(duration) is not int or not limits['min'] <= duration <= limits['max']:
+                    raise ValueError('Duration is incompatible with the production strategy')
+                if capability['requires_reference_image']:
+                    from backend.channel_assets import reference_path
+                    from fastapi import HTTPException
+                    try: reference_path(snapshot.get('reference_image'))
+                    except HTTPException: raise ValueError('A valid reference image is required for image-to-video') from None
+            if kind == 'new_video' and any(snapshot.get(key) is not None for key in ('llm_provider', 'llm_model', 'llm_reasoning', 'llm_max_tokens')):
+                from llm_provider import ProviderError, load_config, validate_channel_llm
+                try: validate_channel_llm(load_config(), snapshot)
+                except ProviderError as exc: raise ValueError(str(exc)) from None
+            parameters = {**(parameters or {}), 'channel_snapshot': snapshot}
         db.execute('INSERT INTO jobs(id,channel,project,kind,source,branding,state,created_at,updated_at,parameters) VALUES(?,?,?,?,?,?,?,?,?,?)',
                    (job_id, channel, project, kind, source, branding, 'queued', stamp, stamp, json.dumps(parameters) if parameters else None))
     emit(job_id, 'state', {'state': 'queued'})

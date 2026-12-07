@@ -45,8 +45,11 @@ def plan_project(project_dir, count=2, duration=10):
     if channel == "colombia_antano":
         raise ValueError("Use fabrica.py --topic para planificar Colombia")
     else:
+        snapshot = metadata.get('channel_snapshot')
+        options = {'channel_config':snapshot} if snapshot else {}
         scenes = generate_scenes(
             story, count=count, duration=duration, channel=channel,
+            **options,
         )
 
     if channel == 'timo':
