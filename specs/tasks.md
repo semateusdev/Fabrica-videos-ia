@@ -81,3 +81,5 @@
 - [x] Remove the on-screen AI notice entirely at the user's request, update future assembly and verify the real export. See PROJECT_STATUS.md.
 
 - [x] Explain local ComfyUI connection failures without exposing provider details. Backend targeted suite: 7 passed; no inference or paid request.
+
+- [x] Align Angular OAuth payloads with strict FastAPI schemas. Read-only, publishing and remote-management modes send only their selected capability fields; Facebook and TikTok contract tests cover their empty bodies. Live account acceptance remains manual.

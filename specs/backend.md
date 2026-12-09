@@ -25,3 +25,7 @@ Media previews retain original files; postproduction remains hash-addressed. Hum
 ## Missing scene recovery
 
 `GET /api/jobs/{id}/diagnosis` reports a current missing ComfyUI scene checkpoint for supported topic projects. `POST /api/jobs/{id}/prepare-scene-retry` requires the scene ID and explicit `output_absent: true` confirmation. Under the database write lock and GPU lock it rejects active/interrupted project jobs, existing scene clips, unavailable or malformed ComfyUI history/queue, history containing the prompt, or any queued/running ComfyUI work. It preserves the old checkpoint in a unique project backup and scene generation history and marks the scene pending. Preparation does not enqueue production; a separate explicit recovery request is required. The user must inspect the ComfyUI output directory because an empty history is not proof that an output does not exist.
+
+## OAuth integration requests
+
+`POST /api/integrations/youtube/authorize` accepts a strict optional object containing only boolean `upload` and `manage` fields. An empty object requests read-only access. `upload:true` adds the publishing scope; `manage:true` adds the remote-management scope and requires `upload:true`. Unknown fields and ambiguous management-only requests return 422. `POST /api/integrations/facebook/authorize` and `/tiktok/authorize` accept an empty object because each uses a fixed platform scope set. Credential-bearing endpoints are write-only and API status responses never return stored secrets.

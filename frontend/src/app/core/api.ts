@@ -6,11 +6,31 @@ import { Artifact, Channel, ChannelDraft, ChannelModelOption, ChannelTemplate, D
 
 export type ChannelAssetKind = 'covers'|'references'|'watermarks'|'sounds';
 
+export type YouTubeAuthorizationMode = 'read'|'publish'|'manage';
+export interface YouTubeStatus { configured:boolean; revision:number; authorization:string; accounts:{channel_id:string;channel_name:string;state:string;scopes:string[];verified_at:string;metrics_enabled?:boolean}[]; }
+export interface FacebookStatus {configured:boolean;revision:number;redirect_uri:string|null;pages:{page_id:string;page_name:string;state:string;scopes:string[];tasks:string[];verified_at:string}[];}
+export interface TikTokStatus {configured:boolean;revision:number;redirect_uri:string|null;accounts:{open_id:string;display_name:string;avatar_url:string;state:string;scopes:string[];upload_ready:boolean;verified_at:string}[];}
+
 @Injectable({providedIn:'root'})
 export class Api {
   private http = inject(HttpClient);
   readonly base = 'http://127.0.0.1:8765/api';
   health() { return this.http.get<{status:string}>(`${this.base}/health`); }
+  youtubeStatus() { return this.http.get<YouTubeStatus>(`${this.base}/integrations/youtube`); }
+  youtubeCredentials(client_id:string,client_secret:string) { return this.http.put<{configured:boolean;revision:number}>(`${this.base}/integrations/youtube/credentials`,{client_id,client_secret}); }
+  youtubeAuthorize(mode:YouTubeAuthorizationMode) { const body={...(mode==='publish'?{upload:true}:{}),...(mode==='manage'?{upload:true,manage:true}:{})}; return this.http.post<{authorization_url:string;expires_in:number}>(`${this.base}/integrations/youtube/authorize`,body); }
+  youtubeAccount(id:string,action:'validate'|'disconnect') { return this.http.post<unknown>(`${this.base}/integrations/youtube/accounts/${encodeURIComponent(id)}/${action}`,{}); }
+  youtubeMetricsConsent(id:string,enabled:boolean) { return this.http.put<{enabled:boolean}>(`${this.base}/integrations/youtube/accounts/${encodeURIComponent(id)}/metrics-consent`,{enabled}); }
+  facebookStatus() { return this.http.get<FacebookStatus>(`${this.base}/integrations/facebook`); }
+  facebookCredentials(app_id:string,app_secret:string,redirect_uri:string) { return this.http.put(`${this.base}/integrations/facebook/credentials`,{app_id,app_secret,redirect_uri}); }
+  facebookAuthorize() { return this.http.post<{authorization_url:string;expires_in:number}>(`${this.base}/integrations/facebook/authorize`,{}); }
+  facebookCallback(callback_url:string) { return this.http.post<FacebookStatus>(`${this.base}/integrations/facebook/callback`,{callback_url}); }
+  facebookPage(id:string,action:'validate'|'disconnect') { return this.http.post(`${this.base}/integrations/facebook/pages/${encodeURIComponent(id)}/${action}`,{}); }
+  tiktokStatus() { return this.http.get<TikTokStatus>(`${this.base}/integrations/tiktok`); }
+  tiktokCredentials(client_key:string,client_secret:string,redirect_uri:string) { return this.http.put<{configured:boolean;revision:number;redirect_uri:string}>(`${this.base}/integrations/tiktok/credentials`,{client_key,client_secret,redirect_uri}); }
+  tiktokAuthorize() { return this.http.post<{authorization_url:string;expires_in:number}>(`${this.base}/integrations/tiktok/authorize`,{}); }
+  tiktokCallback(callback_url:string) { return this.http.post<TikTokStatus>(`${this.base}/integrations/tiktok/callback`,{callback_url}); }
+  tiktokAccount(open_id:string,action:'validate'|'disconnect') { return this.http.post(`${this.base}/integrations/tiktok/accounts/${encodeURIComponent(open_id)}/${action}`,{}); }
   services() { return this.http.get<Services>(`${this.base}/services`); }
   channels() { return this.http.get<Channel[]>(`${this.base}/channels`); }
   channel(id:string) { return this.http.get<Channel>(`${this.base}/channels/${encodeURIComponent(id)}`); }

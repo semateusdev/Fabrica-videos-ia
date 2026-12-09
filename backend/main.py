@@ -6,6 +6,7 @@ from fastapi.exceptions import RequestValidationError
 from backend.config import ORIGINS
 from backend.jobs import Manager
 from backend.routes.api import router
+from backend.routes.integrations import router as integrations_router
 
 def acquire_instance():
     from backend.config import DATABASE
@@ -52,3 +53,4 @@ async def local_only(request: Request, call_next):
     return await call_next(request)
 
 app.include_router(router)
+app.include_router(integrations_router)
