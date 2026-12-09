@@ -14,8 +14,13 @@ class CreativeTests(unittest.TestCase):
                   'closure':'end','uncertainties':['illustrative'],
                   'scenes':[{'id':1,'action':'walks','narration_es':'Camina.'}]}
             prompts={'scenes':[{'id':1,'prompt_en':'A woman walks through a market.'}]}
-            with patch('colombia_creative.call',side_effect=[plan,prompts]):
+            with patch('colombia_creative.call',side_effect=[plan,prompts]) as call:
                 scenes=prepare(p,'Bogota',1,5,research=False)
+            instruction = call.call_args_list[0].args[2]
+            self.assertIn('nostalgic documentary voice', instruction)
+            self.assertIn('rather than describing the visible action', instruction)
+            self.assertIn('avoid precise dates', instruction)
+            self.assertIn('scene duration', instruction)
             self.assertEqual(scenes[0]['duration_seconds'],5)
             self.assertIn('not requested',json.loads((p/'creative/research.json').read_text())['limitations'][0])
 

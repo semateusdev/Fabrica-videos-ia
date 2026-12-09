@@ -14,7 +14,7 @@ import { Monitor } from './core/monitor';
 </div>`})
 export class AppComponent implements OnInit,OnDestroy {
  store=inject(FactoryStore); private monitor=inject(Monitor); private timer?:ReturnType<typeof setInterval>;
- nav=[{path:'/',label:'Inicio',icon:'house'},{path:'/estudio',label:'Estudio',icon:'studio'},{path:'/canales',label:'Canales',icon:'channels'},{path:'/produccion',label:'Producción',icon:'production'},{path:'/biblioteca',label:'Biblioteca',icon:'library'},{path:'/recursos',label:'Recursos',icon:'resources'},{path:'/estadisticas',label:'Estadísticas',icon:'statistics'},{path:'/configuracion',label:'Configuración',icon:'settings'}] as const;
+ nav=[{path:'/',label:'Inicio',icon:'house'},{path:'/estudio',label:'Estudio',icon:'studio'},{path:'/canales',label:'Canales',icon:'channels'},{path:'/produccion',label:'Producción',icon:'production'},{path:'/publicaciones',label:'Publicaciones',icon:'send'},{path:'/biblioteca',label:'Biblioteca',icon:'library'},{path:'/recursos',label:'Recursos',icon:'resources'},{path:'/estadisticas',label:'Estadísticas',icon:'statistics'},{path:'/configuracion',label:'Configuración',icon:'settings'}] as const;
  ngOnInit(){this.store.refresh();this.timer=setInterval(()=>this.store.ping(),15000);}
  ngOnDestroy(){clearInterval(this.timer);}
 }

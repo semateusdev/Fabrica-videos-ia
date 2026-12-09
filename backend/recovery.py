@@ -1,5 +1,6 @@
 """Explicit, audited recovery of missing local ComfyUI scene submissions."""
 import json
+import sqlite3
 import uuid
 from datetime import datetime, timezone
 
@@ -12,10 +13,11 @@ from generar_videos import COMFYUI_URL
 from gpu_coordinator import gpu_lock
 
 
-def diagnosis(job):
+def diagnosis(job, *, project=None):
     if job['kind'] not in ('new_video', 'video', 'recovery') or job['state'] not in ('failed', 'cancelled'):
         return None
-    project = project_path(job['channel'], job['project'])
+    if project is None:
+        project = project_path(job['channel'], job['project'])
     metadata = json.loads((project / 'proyecto.json').read_text(encoding='utf-8'))
     if metadata.get('pipeline') not in ('historical_t2v_v1', 'reference_i2v_v1'):
         return None
@@ -38,7 +40,10 @@ def prepare_retry(job, scene_id, confirmed):
             if active:
                 raise HTTPException(409, 'Hay un trabajo activo o interrumpido para este proyecto.')
             with gpu_lock():
-                current = diagnosis(job)
+                # The project has already been resolved before the write lock.
+                # Resolving it again initializes the registry using a second
+                # SQLite connection and deadlocks against this transaction.
+                current = diagnosis(job, project=project)
                 if not current or current['scene_id'] != scene_id:
                     raise HTTPException(409, 'El estado de la escena cambió. Actualiza el diagnóstico.')
                 data = json.loads(path.read_text(encoding='utf-8'))
@@ -69,6 +74,6 @@ def prepare_retry(job, scene_id, confirmed):
                 save_json(path, data)
     except HTTPException:
         raise
-    except (requests.RequestException, OSError, RuntimeError, ValueError):
+    except (requests.RequestException, OSError, RuntimeError, ValueError, sqlite3.Error):
         raise HTTPException(409, 'No se pudo verificar ComfyUI o guardar la recuperación. Comprueba la conexión y que la GPU esté libre.') from None
     return {'prepared': True, 'scene_id': scene_id}

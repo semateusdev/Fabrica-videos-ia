@@ -5,8 +5,9 @@ import { Api, ChannelAssetKind } from '../core/api';
 import { Channel, ChannelDraft, ChannelModelOption, ChannelTemplate, StrategyCapability } from '../core/models';
 import { FactoryStore } from '../core/store';
 import { IconComponent } from '../shared/icon';
+import { ChannelPublishingComponent } from './channel-publishing';
 
-@Component({standalone:true, imports:[FormsModule, RouterLink, IconComponent],
+@Component({standalone:true, imports:[FormsModule, RouterLink, IconComponent, ChannelPublishingComponent],
  styles:[`
  .channel-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}.channel-actions button{min-height:36px;font-size:12px}
  .channel-editor{max-width:960px;margin:0 auto}.editor-top{display:flex;justify-content:space-between;gap:12px;align-items:center}
@@ -100,6 +101,7 @@ import { IconComponent } from '../shared/icon';
     <label>Ancho de la marca de agua (píxeles)<input type="number" min="10" max="1000" [(ngModel)]="d.watermark_width" (ngModelChange)="mark()" [disabled]="!d.watermark_enabled || (!d.watermark && editing()?.id!=='colombia_antano')"></label>
    </div></details>
   </div>}
+  @if(step()===4 && editing();as channel){<vf-channel-publishing [channelId]="channel.id"/>}
   @if(error()){<p class="form-error" role="alert">{{error()}}</p>}
   @if(validation()){<p class="editor-note" role="status">{{validation()}}</p>}
   <div class="editor-footer"><button type="button" class="subtle-button" (click)="close()">Cancelar</button><div>@if(step()>0){<button type="button" class="subtle-button" (click)="step.set(step()-1)">Anterior</button>}@if(step()<4){<button type="button" class="subtle-button" (click)="step.set(step()+1)">Siguiente</button>}<button type="button" class="subtle-button" [disabled]="busy()" (click)="validateDraft()">Validar configuración</button><button type="button" class="primary-button" [disabled]="busy()" (click)="save()">{{busy()?'Procesando...':'Guardar canal'}}</button></div></div>

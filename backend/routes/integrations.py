@@ -1,9 +1,19 @@
-"""OAuth integration endpoints; credential values are write-only."""
+"""Local integration setup endpoints; credentials are write-only."""
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from backend import credential_vault, youtube_auth, facebook_auth, tiktok_auth
+from backend import credential_vault, telegram_integration as telegram, youtube_auth, facebook_auth, tiktok_auth
 
 router = APIRouter(prefix='/api/integrations', tags=['integrations'])
+
+
+class BotCredential(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    token: str = Field(min_length=22, max_length=225)
+
+
+class RecipientConfirmation(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    chat_id: str = Field(pattern=r'^-?[0-9]{1,24}$')
 
 
 class YouTubeCredentials(BaseModel):
@@ -26,65 +36,107 @@ class YouTubeAuthorization(BaseModel):
 
 
 class YouTubeMetricsConsent(BaseModel):
-    model_config = ConfigDict(extra='forbid', strict=True)
+    model_config = ConfigDict(extra='forbid',strict=True)
     enabled: bool
 
 
 class FacebookCredentials(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    app_id: str = Field(min_length=5, max_length=32)
-    app_secret: str = Field(min_length=12, max_length=256)
-    redirect_uri: str = Field(min_length=10, max_length=2048)
+    model_config=ConfigDict(extra='forbid')
+    app_id:str=Field(min_length=5,max_length=32)
+    app_secret:str=Field(min_length=12,max_length=256)
+    redirect_uri:str=Field(min_length=10,max_length=2048)
 
 
 class FacebookCallback(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    callback_url: str = Field(min_length=10, max_length=8192)
+    model_config=ConfigDict(extra='forbid')
+    callback_url:str=Field(min_length=10,max_length=8192)
+
+
+class FacebookPageToken(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    page_access_token:str=Field(min_length=12,max_length=4096)
+    app_id:str|None=Field(default=None,min_length=5,max_length=32)
+    app_secret:str|None=Field(default=None,min_length=12,max_length=256)
+    expected_page_id:str|None=Field(default=None,pattern=r'^[0-9]{1,32}$')
+
+    @model_validator(mode='after')
+    def complete_app_credentials(self):
+        if bool(self.app_id)!=bool(self.app_secret):
+            raise ValueError('Provide both Meta App ID and App Secret or neither')
+        return self
 
 
 class TikTokCredentials(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    client_key: str = Field(min_length=8, max_length=128)
-    client_secret: str = Field(min_length=8, max_length=256)
-    redirect_uri: str = Field(min_length=10, max_length=2048)
+    model_config=ConfigDict(extra='forbid')
+    client_key:str=Field(min_length=8,max_length=128)
+    client_secret:str=Field(min_length=8,max_length=256)
+    redirect_uri:str=Field(min_length=10,max_length=2048)
 
 
 class TikTokCallback(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    callback_url: str = Field(min_length=10, max_length=8192)
+    model_config=ConfigDict(extra='forbid')
+    callback_url:str=Field(min_length=10,max_length=8192)
 
 
 def invoke(function, *args):
-    try:
-        return function(*args)
-    except (youtube_auth.YouTubeError, facebook_auth.FacebookError,
-            tiktok_auth.TikTokError, credential_vault.VaultError) as exc:
+    try: return function(*args)
+    except (telegram.IntegrationError, youtube_auth.YouTubeError, facebook_auth.FacebookError, tiktok_auth.TikTokError, credential_vault.VaultError) as exc:
         raise HTTPException(400, str(exc)) from None
 
 
+@router.get('/telegram')
+def telegram_status(): return invoke(telegram.status)
+
+
+@router.put('/telegram/credential')
+def configure_telegram(request: BotCredential): return invoke(telegram.configure, request.token)
+
+
+@router.post('/telegram/test-connection')
+def test_telegram_connection(): return invoke(telegram.test_connection)
+
+
+@router.post('/telegram/pairing')
+def begin_pairing(): return invoke(telegram.begin_pairing)
+
+
+@router.post('/telegram/discover')
+def discover(): return invoke(telegram.discover)
+
+
+@router.post('/telegram/confirm')
+def confirm(request: RecipientConfirmation): return invoke(telegram.confirm, request.chat_id)
+
+
+@router.post('/telegram/test-message')
+def send_test(): return invoke(telegram.send_test)
+
+
+@router.post('/telegram/disconnect')
+def disconnect():
+    invoke(telegram.disconnect)
+    return {'configured': False, 'recipient_verified': False}
+
+
 @router.get('/youtube')
-def youtube_status():
-    return invoke(youtube_auth.status)
+def youtube_status(): return invoke(youtube_auth.status)
 
 
 @router.put('/youtube/credentials')
-def configure_youtube(request: YouTubeCredentials):
-    return invoke(youtube_auth.configure, request.client_id, request.client_secret)
+def configure_youtube(request: YouTubeCredentials): return invoke(youtube_auth.configure, request.client_id, request.client_secret)
 
 
 @router.post('/youtube/authorize')
-def authorize_youtube(request: YouTubeAuthorization = YouTubeAuthorization()):
-    return invoke(youtube_auth.start, request.upload, request.manage)
+def authorize_youtube(request: YouTubeAuthorization = YouTubeAuthorization()): return invoke(youtube_auth.start, request.upload, request.manage)
 
 
 @router.post('/youtube/accounts/{channel_id}/validate')
-def validate_youtube(channel_id: str):
-    return invoke(youtube_auth.validate, channel_id)
+def validate_youtube(channel_id: str): return invoke(youtube_auth.validate, channel_id)
 
 
 @router.put('/youtube/accounts/{channel_id}/metrics-consent')
-def youtube_metrics_consent(channel_id: str, request: YouTubeMetricsConsent):
-    return invoke(youtube_auth.metrics_consent, channel_id, request.enabled)
+def youtube_metrics_consent(channel_id: str,request:YouTubeMetricsConsent):
+    return invoke(youtube_auth.metrics_consent,channel_id,request.enabled)
 
 
 @router.post('/youtube/accounts/{channel_id}/disconnect')
@@ -94,61 +146,57 @@ def disconnect_youtube(channel_id: str):
 
 
 @router.get('/facebook')
-def facebook_status():
-    return invoke(facebook_auth.status)
+def facebook_status(): return invoke(facebook_auth.status)
 
 
 @router.put('/facebook/credentials')
-def configure_facebook(request: FacebookCredentials):
-    return invoke(facebook_auth.configure, request.app_id, request.app_secret, request.redirect_uri)
+def configure_facebook(request:FacebookCredentials):
+    return invoke(facebook_auth.configure,request.app_id,request.app_secret,request.redirect_uri)
 
 
 @router.post('/facebook/authorize')
-def authorize_facebook():
-    return invoke(facebook_auth.begin)
+def authorize_facebook(): return invoke(facebook_auth.begin)
 
 
 @router.post('/facebook/callback')
-def callback_facebook(request: FacebookCallback):
-    return invoke(facebook_auth.complete, request.callback_url)
+def callback_facebook(request:FacebookCallback): return invoke(facebook_auth.complete,request.callback_url)
+
+
+@router.post('/facebook/page-token')
+def connect_facebook_page_token(request:FacebookPageToken):
+    return invoke(facebook_auth.connect_page_token,request.page_access_token,request.app_id,request.app_secret,request.expected_page_id)
 
 
 @router.post('/facebook/pages/{page_id}/validate')
-def validate_facebook(page_id: str):
-    return invoke(facebook_auth.validate, page_id)
+def validate_facebook(page_id:str): return invoke(facebook_auth.validate,page_id)
 
 
 @router.post('/facebook/pages/{page_id}/disconnect')
-def disconnect_facebook(page_id: str):
-    return invoke(facebook_auth.disconnect, page_id)
+def disconnect_facebook(page_id:str): return invoke(facebook_auth.disconnect,page_id)
 
 
 @router.get('/tiktok')
-def tiktok_status():
-    return invoke(tiktok_auth.status)
+def tiktok_status(): return invoke(tiktok_auth.status)
 
 
 @router.put('/tiktok/credentials')
-def configure_tiktok(request: TikTokCredentials):
-    return invoke(tiktok_auth.configure, request.client_key, request.client_secret, request.redirect_uri)
+def configure_tiktok(request:TikTokCredentials):
+    return invoke(tiktok_auth.configure,request.client_key,request.client_secret,request.redirect_uri)
 
 
 @router.post('/tiktok/authorize')
-def authorize_tiktok():
-    return invoke(tiktok_auth.begin)
+def authorize_tiktok(): return invoke(tiktok_auth.begin)
 
 
 @router.post('/tiktok/callback')
-def callback_tiktok(request: TikTokCallback):
-    return invoke(tiktok_auth.complete, request.callback_url)
+def callback_tiktok(request:TikTokCallback): return invoke(tiktok_auth.complete,request.callback_url)
 
 
 @router.post('/tiktok/accounts/{open_id}/validate')
-def validate_tiktok(open_id: str):
-    return invoke(tiktok_auth.validate, open_id)
+def validate_tiktok(open_id:str): return invoke(tiktok_auth.validate,open_id)
 
 
 @router.post('/tiktok/accounts/{open_id}/disconnect')
-def disconnect_tiktok(open_id: str):
-    invoke(tiktok_auth.disconnect, open_id)
-    return {'disconnected': True}
+def disconnect_tiktok(open_id:str):
+    invoke(tiktok_auth.disconnect,open_id)
+    return {'disconnected':True}

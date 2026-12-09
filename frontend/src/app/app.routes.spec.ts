@@ -19,11 +19,13 @@ describe('informational navigation', () => {
     await harness.navigateByUrl('/configuracion');
     http.expectOne('http://127.0.0.1:8765/api/services').flush({comfyui:{available:true},ollama:{available:false}});
     http.expectOne('http://127.0.0.1:8765/api/providers').flush({mode:'local',providers:[]});
+    http.expectOne('http://127.0.0.1:8765/api/integrations/telegram').flush({configured:false,recipient_verified:false});
     http.expectOne('http://127.0.0.1:8765/api/integrations/youtube').flush({configured:false,revision:0,accounts:[],authorization:'idle'});
     http.expectOne('http://127.0.0.1:8765/api/integrations/facebook').flush({configured:false,revision:0,redirect_uri:null,pages:[]});
     http.expectOne('http://127.0.0.1:8765/api/integrations/tiktok').flush({configured:false,revision:0,redirect_uri:null,accounts:[]});
     harness.detectChanges();
     expect(harness.routeNativeElement?.textContent).toContain('Conexión local');
+    expect(harness.routeNativeElement?.textContent).toContain('Integraciones');
     http.verify();
   });
 });

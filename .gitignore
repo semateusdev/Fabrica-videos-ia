@@ -4,6 +4,7 @@ __pycache__/
 *.pyc
 backend/*.sqlite3*
 backend_backup_*/
+frontend_backup_*/
 channel_assets/
 frontend/node_modules/
 frontend/.angular/

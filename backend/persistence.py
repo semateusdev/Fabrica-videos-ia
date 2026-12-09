@@ -22,6 +22,12 @@ def initialize():
           CREATE UNIQUE INDEX IF NOT EXISTS active_project ON jobs(channel,project)
           WHERE state IN ('queued','running','cancellation_requested','interrupted');
           CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT,
-          job_id TEXT NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL);''')
+          job_id TEXT NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS delivery_candidates (
+          job_id TEXT PRIMARY KEY, relative_path TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS production_delivery_outbox (
+          job_id TEXT PRIMARY KEY, channel TEXT NOT NULL, project TEXT NOT NULL,
+          artifact_path TEXT NOT NULL, artifact_hash TEXT NOT NULL, created_at TEXT NOT NULL,
+          state TEXT NOT NULL DEFAULT 'pending');''')
         if 'parameters' not in {r['name'] for r in db.execute('PRAGMA table_info(jobs)')}:
             db.execute('ALTER TABLE jobs ADD COLUMN parameters TEXT')

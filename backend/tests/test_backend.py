@@ -19,6 +19,18 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(self.client.post('/api/jobs/video', json={'channel':'timo','project':'../x'}).status_code, 422)
         self.assertEqual(self.client.get('/api/health', headers={'Origin':'https://evil.example'}).status_code, 403)
         self.assertEqual(self.client.get('/api/projects/timo/piloto_integral_001/media/../../../../.env').status_code, 404)
+    def test_comfy_start_endpoint_reports_state_without_submitting_job(self):
+        from backend import comfy_start
+        with patch.object(comfy_start, 'start', return_value='starting') as start:
+            self.assertEqual(self.client.post('/api/services/comfyui/start').json(), {'status':'starting'})
+            start.assert_called_once_with()
+        with patch.object(comfy_start, 'start', side_effect=RuntimeError('No disponible')):
+            response = self.client.post('/api/services/comfyui/start')
+            self.assertEqual(response.status_code, 503)
+            self.assertEqual(response.json()['detail'], 'No disponible')
+        with patch.object(comfy_start, 'available', return_value=True), patch.object(comfy_start.subprocess, 'Popen') as launch:
+            self.assertEqual(comfy_start.start(), 'available')
+            launch.assert_not_called()
     def test_duplicate_cancel_and_recovery(self):
         first = jobs.create('audio', 'timo', 'sample')
         with self.assertRaises(Exception): jobs.create('video', 'timo', 'sample')
@@ -31,6 +43,31 @@ class BackendTests(unittest.TestCase):
     def test_media_escape(self):
         from backend.adapters.projects import media_path
         with self.assertRaises(Exception): media_path(Path(self.temp.name), '../secret.mp4')
+    def test_usage_analytics_preserves_uncertainty_and_counts_observed_transitions(self):
+        import json
+        import sqlite3
+        from contextlib import closing
+        from backend.analytics import summary
+        from backend.events import emit
+        root = Path(self.temp.name)
+        ledger = root / 'ledger.sqlite3'
+        with closing(sqlite3.connect(ledger)) as db:
+            db.execute('CREATE TABLE calls(project TEXT, day TEXT, amount REAL, state TEXT)')
+            db.executemany('INSERT INTO calls VALUES(?,?,?,?)', [
+                (str(root / 'projects' / 'c' / 'one'), '2026-12-01', .2, 'settled'),
+                (str(root / 'projects' / 'c' / 'one'), '2026-12-01', .5, 'pending'),
+                (str(root / 'private' / 'other'), '2026-12-02', .1, 'settled')])
+            db.commit()
+        job = jobs.create('video', 'timo', 'example')
+        emit(job['id'], 'scene_progress', {'scenes':[{'id':1,'status':'completed'}, {'id':2,'status':'pending'}]})
+        emit(job['id'], 'scene_progress', {'scenes':[{'id':1,'status':'completed'}, {'id':2,'status':'completed'}]})
+        emit(job['id'], 'scene_progress', {'scenes':[{'id':2,'status':'completed'}]})
+        result = summary(ledger, root / 'projects')
+        self.assertEqual(result['projects'][0], {'channel':'c', 'project':'one', 'amount_usd':.2})
+        self.assertEqual(result['projects'][1], {'channel':None, 'project':None, 'amount_usd':.1})
+        self.assertEqual(result['days'][0]['amount_usd'], .2)
+        self.assertEqual(sum(x['count'] for x in result['scene_days']), 1)
+        self.assertNotIn(str(root), json.dumps(result))
     def test_new_video_validation_and_duplicate(self):
         request = {'channel':'colombia_antano', 'project':'test_api_unique_project', 'text':'Tema de prueba', 'scenes':3, 'duration':5}
         with patch('backend.routes.api.PROJECTS', Path(self.temp.name)):
@@ -71,6 +108,24 @@ class BackendTests(unittest.TestCase):
         other = requests.exceptions.ConnectionError('secret-token')
         self.assertIn('servicio', safe_error(other))
         self.assertNotIn('secret-token', safe_error(other))
+    def test_recovery_failure_records_original_job_after_cli_changes_argv(self):
+        import sys
+        import requests
+        from backend import worker
+        job = jobs.create('recovery', 'colombia_antano', 'sample')
+        jobs.update(job['id'], 'running')
+        request = requests.Request('GET', 'http://127.0.0.1:8188/queue').prepare()
+        def fail_after_cli_changes_argv(_job_id):
+            sys.argv = ['fabrica.py', '--reanudar', 'private-path']
+            raise requests.exceptions.ConnectionError('secret-token', request=request)
+        with patch.object(sys, 'argv', ['worker', job['id']]), patch.object(worker, 'main', side_effect=fail_after_cli_changes_argv):
+            with self.assertRaises(SystemExit): worker.run_job(job['id'])
+        saved = jobs.get(job['id'])
+        self.assertEqual(saved['state'], 'failed')
+        self.assertIn('ComfyUI', saved['error'])
+        self.assertNotIn('secret-token', saved['error'])
+        from backend.events import after
+        self.assertTrue(any(e['type'] == 'error' and 'ComfyUI' in e['data']['message'] for e in after(job['id'], 0)))
     def test_branding_crop_only_for_matching_historical_master(self):
         import json
         from backend.adapters.runner import branding_config

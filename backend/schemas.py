@@ -93,6 +93,7 @@ class ChannelDuplicate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
 
 class ChannelView(ChannelDraft):
+    publication_audience_required: Literal['made_for_kids'] | None = None
     id: str
     revision: int
     schema_version: int

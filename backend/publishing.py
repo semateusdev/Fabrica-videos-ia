@@ -179,9 +179,14 @@ def save_settings(channel, settings, expected_revision, automatic_consent=False,
             if not options.account_id:
                 continue
             if platform == 'facebook':
-                account=db.execute('''SELECT p.state,p.token_cipher,p.user_token_cipher,p.app_revision,a.revision FROM facebook_pages p
-                    JOIN facebook_app a ON a.singleton=1 WHERE p.page_id=?''',(options.account_id,)).fetchone()
-                if not account or account['state']!='connected' or not account['token_cipher'] or not account['user_token_cipher'] or account['app_revision']!=account['revision']:
+                account=db.execute('''SELECT p.state,p.token_cipher,p.user_token_cipher,p.app_revision,
+                    p.connection_method,p.publishing_ready,a.revision FROM facebook_pages p
+                    LEFT JOIN facebook_app a ON a.singleton=1 WHERE p.page_id=?''',(options.account_id,)).fetchone()
+                if account and account['connection_method']=='page_token':
+                    if account['state']!='connected' or not account['token_cipher'] or not account['publishing_ready']:
+                        raise ConfigurationError('The selected Facebook Page token is not safe for publication')
+                elif (not account or account['state']!='connected' or not account['token_cipher']
+                      or not account['user_token_cipher'] or account['app_revision']!=account['revision']):
                     raise ConfigurationError('The selected Facebook Page is not connected with required permissions')
                 continue
             if platform == 'tiktok':

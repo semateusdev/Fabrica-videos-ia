@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from datetime import datetime,timezone
 from pathlib import Path
 from unittest.mock import patch
 import requests
@@ -98,3 +99,114 @@ class FacebookAuthorizationTest(unittest.TestCase):
         with patch('backend.facebook_auth._get',side_effect=revoked):
             self.assertEqual(self.client.post('/api/integrations/facebook/pages/111/validate').status_code,400)
             self.assertEqual(self.client.get('/api/integrations/facebook').json()['pages'][0]['state'],'limited')
+
+    def test_existing_oauth_schema_migrates_without_disconnecting_pages(self):
+        with persistence.connect() as db:
+            db.execute('DROP TABLE IF EXISTS facebook_pages')
+            db.execute('''CREATE TABLE facebook_pages (
+                page_id TEXT PRIMARY KEY,page_name TEXT NOT NULL,app_revision INTEGER NOT NULL,
+                token_cipher BLOB,scopes TEXT NOT NULL,tasks TEXT NOT NULL,state TEXT NOT NULL,
+                verified_at TEXT NOT NULL,user_token_cipher BLOB)''')
+            db.execute('''INSERT INTO facebook_pages VALUES('111','Página OAuth',1,?,?,?,'connected','2026',?)''',
+                       (b'token',json.dumps(list(facebook_auth.SCOPES)),json.dumps(['CREATE_CONTENT']),b'user'))
+        facebook_auth.initialize()
+        page=self.client.get('/api/integrations/facebook').json()['pages'][0]
+        self.assertEqual((page['connection_method'],page['state'],page['publishing_ready']),('oauth','connected',True))
+
+    def direct_graph(self,path,params=None,token=None):
+        now=int(datetime.now(timezone.utc).timestamp())
+        identities={'page-token-one-123456':('1301603913044510','Colombia de AntaÃ±o'),
+                    'page-token-two-123456':('1301603913044511','Segunda pÃ¡gina'),
+                    'expired-token-123456':('1301603913044510','Colombia de AntaÃ±o'),
+                    'data-expired-token-123456':('1301603913044510','Colombia de AntaÃ±o'),
+                    'user-token-123456':('999999999','Usuario')}
+        if path=='/me':
+            ident,name=identities.get(token,('unexpected','Unexpected'))
+            return {'id':ident,'name':name}
+        if path=='/debug_token':
+            inp=params['input_token']
+            if inp=='user-token-123456':return {'data':{'is_valid':True,'app_id':'123456789','type':'USER',
+                'scopes':list(facebook_auth.SCOPES),'expires_at':now+3600}}
+            if inp=='expired-token-123456':return {'data':{'is_valid':True,'app_id':'123456789','type':'PAGE',
+                'profile_id':'1301603913044510','scopes':list(facebook_auth.SCOPES),'expires_at':now-60}}
+            if inp=='data-expired-token-123456':return {'data':{'is_valid':True,'app_id':'123456789','type':'PAGE',
+                'profile_id':'1301603913044510','scopes':list(facebook_auth.SCOPES),'expires_at':now+3600,
+                'data_access_expires_at':now-60}}
+            ident,name=identities.get(inp,('1301603913044510','Colombia de AntaÃ±o'))
+            return {'data':{'is_valid':True,'app_id':'123456789','type':'PAGE','profile_id':ident,
+                'scopes':list(facebook_auth.SCOPES),'expires_at':now+3600,'data_access_expires_at':now+86400,
+                'application':{'name':'VideoFactory'}}}
+        raise AssertionError(path)
+
+    def test_direct_page_token_connects_without_redirect_and_supports_multiple_pages(self):
+        with patch('backend.facebook_auth._get',side_effect=self.direct_graph):
+            first=self.client.post('/api/integrations/facebook/page-token',json={
+                'page_access_token':'page-token-one-123456','app_id':'123456789','app_secret':'secret-123456789'})
+            self.assertEqual(first.status_code,200);page=first.json()['pages'][0]
+            self.assertEqual(page['connection_method'],'page_token')
+            self.assertEqual((page['page_id'],page['page_name'],page['state']),('1301603913044510','Colombia de AntaÃ±o','connected'))
+            self.assertTrue(page['publishing_ready']);self.assertEqual(page['app_id'],'123456789')
+            self.assertNotIn('page-token-one-123456',first.text);self.assertNotIn('secret-123456789',first.text)
+            self.assertIsNone(first.json()['redirect_uri'])
+            second=self.client.post('/api/integrations/facebook/page-token',json={'page_access_token':'page-token-two-123456'})
+            self.assertEqual(second.status_code,200);self.assertEqual(len(second.json()['pages']),2)
+            self.assertEqual(second.json()['direct_app_ids'],['123456789'])
+            self.assertEqual(self.client.post('/api/integrations/facebook/pages/1301603913044510/validate').status_code,200)
+        settings=publishing.PublishingSettings(enabled=True);settings.platforms['facebook'].account_id='1301603913044510'
+        self.assertEqual(publishing.save_settings('dynamic',settings,0)['platforms']['facebook']['account_id'],'1301603913044510')
+        self.assertEqual(self.client.post('/api/integrations/facebook/pages/1301603913044511/disconnect').status_code,200)
+        with persistence.connect() as db:
+            self.assertIsNone(db.execute("SELECT token_cipher FROM facebook_pages WHERE page_id='1301603913044511'").fetchone()[0])
+
+    def test_direct_token_rejects_user_expired_and_restricted_tokens(self):
+        with patch('backend.facebook_auth._get',side_effect=self.direct_graph):
+            self.assertEqual(self.client.post('/api/integrations/facebook/page-token',json={
+                'page_access_token':'user-token-123456','app_id':'123456789','app_secret':'secret-123456789'}).status_code,400)
+            self.assertEqual(self.client.post('/api/integrations/facebook/page-token',json={
+                'page_access_token':'expired-token-123456','app_id':'123456789','app_secret':'secret-123456789'}).status_code,400)
+            self.assertEqual(self.client.post('/api/integrations/facebook/page-token',json={
+                'page_access_token':'data-expired-token-123456','app_id':'123456789','app_secret':'secret-123456789'}).status_code,400)
+            with persistence.connect() as db:
+                self.assertEqual(db.execute('SELECT COUNT(*) FROM facebook_pages').fetchone()[0],0)
+        def limited(path,params=None,token=None):
+            result=self.direct_graph(path,params,token)
+            if path=='/debug_token' and params['input_token']=='page-token-one-123456':
+                result['data']['scopes']=[scope for scope in result['data']['scopes'] if scope!='pages_manage_posts']
+            return result
+        with patch('backend.facebook_auth._get',side_effect=limited):
+            response=self.client.post('/api/integrations/facebook/page-token',json={
+                'page_access_token':'page-token-one-123456','app_id':'123456789','app_secret':'secret-123456789'})
+            self.assertEqual(response.status_code,200);page=response.json()['pages'][0]
+            self.assertEqual((page['state'],page['permission_state'],page['publishing_ready']),('limited','revoked',False))
+        settings=publishing.PublishingSettings(enabled=True);settings.platforms['facebook'].account_id='1301603913044510'
+        with self.assertRaises(publishing.ConfigurationError):publishing.save_settings('dynamic',settings,0)
+
+    def test_direct_revalidation_marks_expired_token_and_blocks_mapping(self):
+        with patch('backend.facebook_auth._get',side_effect=self.direct_graph):
+            self.assertEqual(self.client.post('/api/integrations/facebook/page-token',json={
+                'page_access_token':'page-token-one-123456','app_id':'123456789','app_secret':'secret-123456789'}).status_code,200)
+        def revoked(path,params=None,token=None):
+            if path=='/debug_token':
+                return {'data':{'is_valid':False,'error':{'code':190,'error_subcode':463}}}
+            return self.direct_graph(path,params,token)
+        with patch('backend.facebook_auth._get',side_effect=revoked):
+            self.assertEqual(self.client.post('/api/integrations/facebook/pages/1301603913044510/validate').status_code,400)
+        page=self.client.get('/api/integrations/facebook').json()['pages'][0]
+        self.assertEqual((page['state'],page['publishing_ready'],page['last_check_error']),('expired',False,'token_expired'))
+        settings=publishing.PublishingSettings(enabled=True);settings.platforms['facebook'].account_id='1301603913044510'
+        with self.assertRaises(publishing.ConfigurationError):publishing.save_settings('dynamic',settings,0)
+
+    def test_direct_token_replacement_is_bound_to_the_selected_page(self):
+        with patch('backend.facebook_auth._get',side_effect=self.direct_graph):
+            self.assertEqual(self.client.post('/api/integrations/facebook/page-token',json={
+                'page_access_token':'page-token-one-123456','app_id':'123456789','app_secret':'secret-123456789'}).status_code,200)
+            wrong=self.client.post('/api/integrations/facebook/page-token',json={
+                'page_access_token':'page-token-two-123456','app_id':'123456789','app_secret':'secret-123456789',
+                'expected_page_id':'1301603913044510'})
+            self.assertEqual(wrong.status_code,400)
+            self.assertEqual(len(self.client.get('/api/integrations/facebook').json()['pages']),1)
+            right=self.client.post('/api/integrations/facebook/page-token',json={
+                'page_access_token':'page-token-one-123456','app_id':'123456789','app_secret':'secret-123456789',
+                'expected_page_id':'1301603913044510'})
+            self.assertEqual(right.status_code,200)
+            self.assertEqual(right.json()['pages'][0]['page_id'],'1301603913044510')

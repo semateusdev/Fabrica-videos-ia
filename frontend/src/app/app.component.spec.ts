@@ -14,7 +14,8 @@ describe('application shell', () => {
     http.expectOne('http://127.0.0.1:8765/api/jobs').flush([]);
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Motor local activo');
-    expect(fixture.nativeElement.querySelectorAll('nav a').length).toBe(8);
+    expect(fixture.nativeElement.querySelectorAll('nav a').length).toBe(9);
+    expect(fixture.nativeElement.querySelector('a[aria-label="Publicaciones"]')).not.toBeNull();
     fixture.destroy();
   });
 });

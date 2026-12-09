@@ -36,6 +36,12 @@ def services():
         except Exception: result[name] = {'available': False}
     return result
 
+@router.post('/services/comfyui/start')
+def start_comfyui():
+    from backend import comfy_start
+    try: return {'status': comfy_start.start()}
+    except RuntimeError as exc: raise HTTPException(503, str(exc)) from None
+
 @router.get('/providers')
 def providers():
     from llm_provider import load_config
@@ -281,6 +287,11 @@ def usage():
     with sqlite3.connect(path.as_uri() + '?mode=ro', uri=True) as db:
         rows = db.execute('SELECT state,COUNT(*),COALESCE(SUM(amount),0) FROM calls GROUP BY state').fetchall()
     return {'states': [{'state': x[0], 'calls': x[1], 'amount_usd': x[2]} for x in rows]}
+
+@router.get('/usage/analytics')
+def usage_analytics():
+    from backend.analytics import summary
+    return summary(ROOT / 'llm_spending.sqlite3', PROJECTS)
 
 @router.websocket('/jobs/{job_id}/events')
 async def websocket(ws: WebSocket, job_id: str, after_id: int = 0):

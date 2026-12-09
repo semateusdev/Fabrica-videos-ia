@@ -6,7 +6,23 @@ from fastapi.exceptions import RequestValidationError
 from backend.config import ORIGINS
 from backend.jobs import Manager
 from backend.routes.api import router
+from backend.routes.publishing import router as publishing_router
 from backend.routes.integrations import router as integrations_router
+from backend.publishing import PreparationManager
+from backend.notifications import NotificationManager
+from backend.publishing_agent import AgentManager
+from backend.youtube_upload_state import recover as recover_youtube_uploads
+from backend.tiktok_upload_service import recover as recover_tiktok_uploads
+from backend.publishing_scheduler import SchedulerManager
+from backend.youtube_status_monitor import StatusMonitor
+from backend.facebook_reels import recover as recover_facebook_reels
+from backend.facebook_status_monitor import FacebookStatusMonitor
+from backend.facebook_connection_monitor import FacebookConnectionMonitor
+from backend.manual_reminders import ReminderManager
+from backend.manual_media import ManualMediaManager
+from backend.youtube_automatic import AutomaticManager
+from backend.facebook_automatic import FacebookAutomaticManager
+from backend.publishing_metrics import MetricsRetentionManager
 
 def acquire_instance():
     from backend.config import DATABASE
@@ -27,8 +43,23 @@ def acquire_instance():
 async def lifespan(app):
     instance = acquire_instance()
     manager = Manager(); manager.start()
+    recover_youtube_uploads()
+    recover_facebook_reels()
+    recover_tiktok_uploads()
+    preparation = PreparationManager(); preparation.start()
+    notifications = NotificationManager(); notifications.start()
+    agent = AgentManager(); agent.start()
+    scheduler = SchedulerManager(); scheduler.start()
+    status_monitor = StatusMonitor(); status_monitor.start()
+    facebook_monitor = FacebookStatusMonitor(); facebook_monitor.start()
+    facebook_connection_monitor = FacebookConnectionMonitor(); facebook_connection_monitor.start()
+    reminders = ReminderManager(); reminders.start()
+    manual_media = ManualMediaManager(); manual_media.start()
+    automatic = AutomaticManager(); automatic.start()
+    facebook_automatic = FacebookAutomaticManager(); facebook_automatic.start()
+    metrics_retention = MetricsRetentionManager(); metrics_retention.start()
     try: yield
-    finally: manager.close(); instance.close()
+    finally: metrics_retention.close(); facebook_automatic.close(); automatic.close(); manual_media.close(); reminders.close(); facebook_connection_monitor.close(); facebook_monitor.close(); status_monitor.close(); scheduler.close(); agent.close(); notifications.close(); preparation.close(); manager.close(); instance.close()
 
 app = FastAPI(title='Local AI Video Factory', version='1.0.0', lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=['GET', 'POST', 'PUT'], allow_headers=['Content-Type', 'Range'])
@@ -53,4 +84,5 @@ async def local_only(request: Request, call_next):
     return await call_next(request)
 
 app.include_router(router)
+app.include_router(publishing_router)
 app.include_router(integrations_router)

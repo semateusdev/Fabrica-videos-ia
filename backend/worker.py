@@ -35,7 +35,7 @@ def finish_colombia(job_id, row):
     else:
         config = {}  # New T2V channels use the engine's safe generic defaults.
     emit(job_id, 'stage', {'stage': 'postproduction'})
-    export(project, source, row['channel'], config)
+    return export(project, source, row['channel'], config)
 
 def safe_error(exc):
     """Return public, sanitized diagnostics without leaking provider responses or paths."""
@@ -81,10 +81,16 @@ def main(job_id):
             from historical_topic_pipeline import produce
             produce(params['text'], name=row['project'], count=params['scenes'], duration=params['duration'],
                     channel_snapshot=snapshot)
-            finish_colombia(job_id, row)
+            delivery = finish_colombia(job_id, row)
         else:
             from fabrica import ejecutar_fabrica
-            ejecutar_fabrica(row['channel'], row['project'], params['text'], scenes=params['scenes'], duration=params['duration'], channel_snapshot=snapshot)
+            delivery = ejecutar_fabrica(row['channel'], row['project'], params['text'], scenes=params['scenes'], duration=params['duration'], channel_snapshot=snapshot)
+        try:
+            from backend.delivery_events import capture_candidate
+            capture_candidate(row, delivery)
+        except Exception:
+            # Publication preparation must never turn a completed production into a failed one.
+            emit(job_id, 'publication_preparation_unavailable', {})
         return
     if row['kind'] in ('audio', 'postproduction'):
         params = json.loads(row['parameters'] or '{}')
@@ -127,12 +133,16 @@ def main(job_id):
         if row['channel'] == 'colombia_antano' or metadata.get('pipeline') in ('historical_t2v_v1', 'reference_i2v_v1'):
             finish_colombia(job_id, row)
 
-if __name__ == '__main__':
+def run_job(job_id):
     try:
-        main(sys.argv[1])
+        main(job_id)
     except Exception as exc:
         from backend.jobs import update
         message = safe_error(exc)
-        update(sys.argv[1], 'failed', message)
-        emit(sys.argv[1], 'error', {'message': message})
+        update(job_id, 'failed', message)
+        emit(job_id, 'error', {'message': message})
         raise SystemExit(1) from None
+
+if __name__ == '__main__':
+    # CLI entry points may replace sys.argv before raising an exception.
+    run_job(sys.argv[1])

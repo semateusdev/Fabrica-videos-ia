@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 
 from backend.persistence import connect
 from backend.schemas import ChannelCreate, ChannelDraft
+from backend.publishing_policy import serialize_operation
 
 _migration_lock = threading.Lock()
 
@@ -72,6 +73,8 @@ def normalized_config(ident, config):
     """Fill new fields without altering old revisions or legacy defaults."""
     values = {key:value for key,value in config.items() if key in ChannelDraft.model_fields}
     if ident == 'timo':
+        # Preserve the legacy child-directed channel policy in normalized snapshots.
+        config = {**config, 'publication_audience_required':'made_for_kids'}
         for key, value in {'narration_enabled':False, 'original_audio_enabled':False, 'subtitles':False,
                            'thumbnail':False, 'default_scene_duration':10}.items():
             values.setdefault(key, value)
@@ -175,6 +178,7 @@ def validate_legacy_configuration(ident, draft, config):
         raise ValueError('Timo does not support narration, original generated audio or subtitles')
 
 
+@serialize_operation
 def update(ident, expected, draft=None, archived=None):
     initialize()
     stamp = _now()

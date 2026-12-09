@@ -38,6 +38,16 @@ class SceneRecoveryTests(unittest.TestCase):
         self.assertEqual(data['scenes'][1]['generation_history'][0]['prompt_id'], 'old-id')
         backup = next((self.project / 'recovery_backups').iterdir())
         self.assertEqual(json.loads(backup.read_text(encoding='utf-8')), self.original)
+    def test_project_resolution_does_not_reenter_registry_under_write_lock(self):
+        # Simulate the registry opening its own write transaction when resolving
+        # a project; re-resolving inside prepare_retry would block or fail.
+        def resolve(*_args):
+            with persistence.connect() as db:
+                db.execute('BEGIN IMMEDIATE')
+            return self.project
+        with patch.object(recovery, 'project_path', side_effect=resolve) as resolve_path, patch.object(recovery.requests, 'get', side_effect=self.responses()):
+            self.assertTrue(recovery.prepare_retry(self.job, 2, True)['prepared'])
+        self.assertEqual(resolve_path.call_count, 1)
     def test_rejects_without_confirmation_or_when_history_queue_or_job_active(self):
         with self.assertRaises(HTTPException): recovery.prepare_retry(self.job, 2, False)
         for history, queue in [({'old-id': {}}, None), ({}, {'queue_running': [[0, 'other']], 'queue_pending': []}), ({}, {})]:

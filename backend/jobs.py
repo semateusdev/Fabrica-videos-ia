@@ -144,7 +144,13 @@ class Manager:
                         emit(job_id, 'error', {'message': 'Production process failed; inspect local engine checkpoints'})
                 else:
                     for item in artifacts(job['channel'], job['project']): emit(job_id, 'artifact', item)
-                    update(job_id, 'completed')
+                    from backend.delivery_events import complete, verify_candidate
+                    verified = None
+                    if job['kind'] == 'new_video':
+                        try: verified = verify_candidate(job)
+                        except Exception: pass  # Missing or unverifiable delivery never triggers preparation.
+                    if not complete(job, verified) and get(job_id)['state'] == 'cancellation_requested':
+                        update(job_id, 'cancelled')
             except Exception:
                 update(job_id, 'failed', 'Unable to execute production process')
                 emit(job_id, 'error', {'message': 'Unable to execute production process'})
