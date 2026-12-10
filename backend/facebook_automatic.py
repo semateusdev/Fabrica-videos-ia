@@ -59,7 +59,7 @@ def _snapshot(queue):
         or row['auth_revision']!=queue['configuration_revision'] or row['authorized_account']!=queue['account_id']):
         raise AutomaticError('Page authorization changed')
     settings=publishing.PublishingSettings.model_validate_json(row['settings']);target=settings.platforms['facebook']
-    if not settings.enabled or not target.enabled or not target.automatic or target.account_id!=queue['account_id'] or settings.facebook_auto_synthetic is None:
+    if not settings.enabled or not target.enabled or target.effective_mode() != 'AUTOMATIC' or target.account_id!=queue['account_id'] or settings.facebook_auto_synthetic is None:
         raise AutomaticError('Automatic Page publishing is disabled')
     return dict(row),settings
 

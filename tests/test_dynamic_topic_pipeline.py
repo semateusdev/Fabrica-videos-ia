@@ -270,9 +270,9 @@ class DynamicTopicPipelineTests(unittest.TestCase):
         snapshot = {'id':'colombia_antano','name':'Colombia de antaño','strategy':'direct_t2v','revision':4,
                     'llm_provider':'ollama','llm_model':'local/model','llm_reasoning':None,
                     'llm_max_tokens':512,'max_production_budget':0.1,'narrative_tone':'Cercano'}
-        plan = {'hook':'a','setting':'b','visual_style':'c','continuity':'d','closure':'e','uncertainties':[],
-                'scenes':[{'id':1,'action':'Una plaza','narration_es':'Una plaza.'}]}
-        prompts = {'scenes':[{'id':1,'prompt_en':'A market square.'}]}
+        plan = {'hook':'a','setting':'Bogotá, 1920s','visual_style':'archival film','continuity':'same woman','closure':'e','uncertainties':[],
+                'scenes':[{'id':1,'action':'Una mujer camina','narration_es':'Una mujer camina.'}]}
+        prompts = {'scenes':[{'id':1,'prompt_en':'A woman in a long wool skirt and linen blouse carries a basket through a cobblestone street in Bogotá in the 1920s. Whitewashed adobe walls, carved wooden doors and clay roof tiles frame the shot in soft morning light.'}]}
         with tempfile.TemporaryDirectory() as temp, patch('project_manager.PROJECTS_DIR', Path(temp)), \
                 patch('colombia_creative.generate_json', side_effect=[plan, prompts]) as generate:
             project = pipeline.produce('Bogotá', name='sample', count=1, duration=5, plan_only=True,

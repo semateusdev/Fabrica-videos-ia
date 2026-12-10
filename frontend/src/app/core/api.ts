@@ -4,6 +4,8 @@ import { Observable, retry, timer } from 'rxjs';
 import { webSocket } from 'rxjs/webSocket';
 import { Artifact, Channel, ChannelDraft, ChannelModelOption, ChannelTemplate, Details, Job, JobEvent, Project, Services, StrategyCapability } from './models';
 
+export interface RecoveryAudioSummary { status?:string; scene_id?:number; duration?:number; available?:number; speed?:number; mode?:string; }
+export interface RecoverySummary { audio?:RecoveryAudioSummary; delivery_manifest?:string; research_report?:string; recovery_backups?:number; }
 export type ChannelAssetKind = 'covers'|'references'|'watermarks'|'sounds';
 export type YouTubeAuthorizationMode = 'read'|'publish'|'manage';
 export interface TelegramStatus { configured:boolean; recipient_verified:boolean; bot_id?:string; bot_name?:string; username?:string; recipient_name?:string|null; }
@@ -18,7 +20,9 @@ export interface TikTokStatus {configured:boolean;environment:TikTokEnvironment;
 export interface TikTokAccountDetails {account:TikTokAccount;display_available:boolean;reason:string|null;}
 export interface TikTokVideo {id?:string;title?:string;video_description?:string;duration?:number;cover_image_url?:string;share_url?:string;create_time?:number;view_count?:number;like_count?:number;comment_count?:number;share_count?:number;}
 export interface TikTokVideos {available:boolean;reason:string|null;videos:TikTokVideo[];cursor:number;has_more:boolean;}
-export interface PublishingSettings { revision:number; enabled:boolean; timezone:string; days:number[]; window_start:number; window_end:number; minimum_interval_hours:number; maximum_daily_posts:number; horizon_days:number; missed_policy:'manual'|'recalculate'|'grace'; grace_minutes?:number; manual_reminders?:boolean; publishing_language?:string; target_countries?:string[]; metadata_instructions?:Record<'youtube'|'facebook'|'tiktok',string>; youtube_auto_category?:string; youtube_auto_synthetic?:boolean|null; facebook_auto_synthetic?:boolean|null; agent_mode?:'local'|'off'; remote_fallback_enabled?:boolean; remote_fallback_project_limit?:number; audience_classification?:'unset'|'made_for_kids'|'not_made_for_kids'; platforms:Record<'youtube'|'facebook'|'tiktok',{enabled:boolean;automatic:boolean;account_id:string|null}>; }
+export type PublicationMode = 'MANUAL'|'APPROVAL_REQUIRED'|'AUTOMATIC';
+export type PublicationPlatform = 'youtube'|'facebook'|'tiktok';
+export interface PublishingSettings { revision:number; enabled:boolean; timezone:string; days:number[]; window_start:number; window_end:number; minimum_interval_hours:number; maximum_daily_posts:number; horizon_days:number; missed_policy:'manual'|'recalculate'|'grace'; grace_minutes?:number; manual_reminders?:boolean; publishing_language?:string; target_countries?:string[]; metadata_instructions?:Record<'youtube'|'facebook'|'tiktok',string>; youtube_auto_category?:string; youtube_auto_synthetic?:boolean|null; facebook_auto_synthetic?:boolean|null; agent_mode?:'local'|'off'; remote_fallback_enabled?:boolean; remote_fallback_project_limit?:number; audience_classification?:'unset'|'made_for_kids'|'not_made_for_kids'; platforms:Record<'youtube'|'facebook'|'tiktok',{enabled:boolean;automatic:boolean;mode?:PublicationMode;account_id:string|null}>; }
 export interface MediaReport { artifact_hash:string; checked_at:string; assessment:string; platform_confirmed:boolean; observed:{bytes:number;duration_seconds:number|null;width:number|null;height:number|null;frame_rate:number|null;video_codec:string|null;audio_codec:string|null}; checks:{code:string;status:'pass'|'fail'|'unknown';message:string}[]; }
 export interface YouTubeAttempt {id:string;publication_id:string;account_id:string;artifact_hash:string;metadata_revision:number;total_bytes:number;offset:number;remote_id:string|null;state:string;public_url:string|null;last_reconciled_at:string|null;error_code:string|null;native_publish_at?:string|null;}
 export interface YouTubeAutomaticPlan {basis:string|null;sample_size:number|null;measured_from:string|null;measured_to:string|null;}
@@ -27,7 +31,10 @@ export interface YouTubeApproval {account_id:string;artifact_hash:string;metadat
 export interface FacebookAttempt {id:string;publication_id:string;account_id:string;artifact_hash:string;metadata_revision:number;configuration_revision:number;total_bytes:number;offset:number;video_id:string|null;state:string;unknown_phase:string|null;}
 export interface FacebookApproval {account_id:string;artifact_hash:string;metadata_revision:number;configuration_revision:number;is_ai_generated:boolean;video_state:'PUBLISHED'|'SCHEDULED'|'DRAFT';scheduled_publish_time:string|null;confirmed:boolean;}
 export interface TikTokAttempt {id:string;publication_id:string;account_id:string;artifact_hash:string;metadata_revision:number;configuration_revision:number;total_bytes:number;chunk_size:number;total_chunks:number;offset:number;publish_id:string|null;state:string;fail_reason:string|null;created_at:string;updated_at:string;}
-export interface Publication { id:string; channel_id:string; project_id:string; platform:string; account_id:string|null; artifact_hash:string; configuration_revision:number; publication_revision:number; state:string; created_at:string; updated_at:string; metadata:{title:string;description:string;hashtags:string[]}|null; metadata_revision:number; recommended_at:string|null; recommendation_timezone:string|null; rationale:string|null; media_report?:MediaReport|null; analysis_state?:string; metadata_source?:string; published_at?:string|null; public_url?:string|null; remote_id?:string|null; remote_scheduled_at?:string|null; local_scheduled_at?:string|null; local_schedule_state?:string|null; manual_reminder_at?:string|null; }
+export interface Publication { id:string; channel_id:string; project_id:string; platform:PublicationPlatform|string; account_id:string|null; artifact_hash:string; configuration_revision:number; publication_revision:number; state:string; created_at:string; updated_at:string; metadata:{title:string;description:string;hashtags:string[]}|null; metadata_revision:number; recommended_at:string|null; recommendation_timezone:string|null; rationale:string|null; media_report?:MediaReport|null; analysis_state?:string; metadata_source?:string; published_at?:string|null; public_url?:string|null; remote_id?:string|null; remote_scheduled_at?:string|null; local_scheduled_at?:string|null; local_schedule_state?:string|null; manual_reminder_at?:string|null; authorization_source?:string|null; authorized_at?:string|null; blocked_reason?:string|null; last_error?:string|null; destination_name?:string|null; authorized?:boolean; state_label?:string; platform_label?:string; available_actions?:string[]; }
+export interface PublicationDestination {platform:PublicationPlatform;label:string;ready:boolean;enabled:boolean;preparable:boolean;account_id:string|null;reason:string|null;}
+export type PublicationDestinations = Record<PublicationPlatform,PublicationDestination>;
+export interface PublicationExport {channel_id:string;project_id:string;title:string;artifact_path:string;updated:number;created_at:string|null;destinations?:PublicationDestinations;}
 export interface PublicationEvent {type:'snapshot'|'publication_state';id:number;publication_id?:string;state?:string;}
 
 @Injectable({providedIn:'root'})
@@ -56,7 +63,26 @@ export class Api {
   facebookPage(id:string,action:'validate'|'disconnect') { return this.http.post(`${this.base}/integrations/facebook/pages/${encodeURIComponent(id)}/${action}`,{}); }
   publishingSettings(channel:string) { return this.http.get<PublishingSettings>(`${this.base}/publishing/channels/${encodeURIComponent(channel)}/settings`); }
   savePublishingSettings(channel:string,revision:number,settings:Omit<PublishingSettings,'revision'>,automatic_consent=false,facebook_automatic_consent=false,remote_fallback_consent=false) { return this.http.put<PublishingSettings>(`${this.base}/publishing/channels/${encodeURIComponent(channel)}/settings`,{expected_revision:revision,settings,automatic_consent,facebook_automatic_consent,remote_fallback_consent}); }
-  publications() { return this.http.get<Publication[]>(`${this.base}/publishing/publications`); }
+  publications(filters:{channel?:string;platform?:string;account?:string;state?:string;from?:string;to?:string}={}) {
+    const params:Record<string,string>={};
+    if(filters.channel)params['channel']=filters.channel;
+    if(filters.platform)params['platform']=filters.platform;
+    if(filters.account)params['account_id']=filters.account;
+    if(filters.state)params['state']=filters.state;
+    if(filters.from)params['date_from']=filters.from;
+    if(filters.to)params['date_to']=filters.to;
+    return this.http.get<Publication[]>(`${this.base}/publishing/publications`,{params});
+  }
+  publicationExports(channel?:string) { return this.http.get<PublicationExport[]>(`${this.base}/publishing/exports`,{params:channel?{channel}:{}}); }
+  channelDestinations(channel:string) { return this.http.get<PublicationDestinations>(`${this.base}/publishing/channels/${encodeURIComponent(channel)}/destinations`); }
+  preparePublications(body:{channel_id:string;project_id:string;platforms:PublicationPlatform[];title?:string}) { return this.http.post<Publication[]>(`${this.base}/publishing/publications/prepare`,body); }
+  authorizePublication(id:string,body:{confirmed:boolean;visibility?:'public'|'unlisted'|'private'|null;schedule_intent?:'now'|'auth'|'postpone'|'custom'|null}) { return this.http.post<Publication>(`${this.base}/publishing/publications/${encodeURIComponent(id)}/authorize`,body); }
+  publishPublicationNow(id:string) { return this.http.post<{attempt:string;state?:string}>(`${this.base}/publishing/publications/${encodeURIComponent(id)}/publish-now`,{confirmed:true}); }
+  schedulePublicationAt(id:string,scheduled_at:string) { return this.http.post<{attempt:string;scheduled_at:string}>(`${this.base}/publishing/publications/${encodeURIComponent(id)}/schedule`,{scheduled_at,confirmed:true}); }
+  startTikTokPublication(id:string) { return this.http.post<{attempt:string;requires_user_completion:boolean;message:string}>(`${this.base}/publishing/publications/${encodeURIComponent(id)}/tiktok-start`,{confirmed:true}); }
+  cancelPublication(id:string) { return this.http.post<Publication>(`${this.base}/publishing/publications/${encodeURIComponent(id)}/cancel-publication`,{}); }
+  retryPublication(id:string) { return this.http.post<Publication>(`${this.base}/publishing/publications/${encodeURIComponent(id)}/retry-publication`,{confirmed:true}); }
+  sendTelegramProposal(id:string) { return this.http.post<{token:string;message_id:number|null}>(`${this.base}/publishing/publications/${encodeURIComponent(id)}/telegram-proposal`,{}); }
   publicationEvents():Observable<PublicationEvent> {
     let cursor:number|null=null;
     return new Observable<PublicationEvent>(subscriber=>{
@@ -127,7 +153,7 @@ export class Api {
   media(channel:string, project:string, path:string) { return `${this.base}/projects/${encodeURIComponent(channel)}/${encodeURIComponent(project)}/media/${path.split('/').map(encodeURIComponent).join('/')}`; }
   jobs() { return this.http.get<Job[]>(`${this.base}/jobs`); }
   job(id:string) { return this.http.get<Job>(`${this.base}/jobs/${id}`); }
-  diagnosis(id:string) { return this.http.get<{diagnosis:{code:string;scene_id:number}|null}>(`${this.base}/jobs/${id}/diagnosis`); }
+  diagnosis(id:string) { return this.http.get<{diagnosis:{code:string;scene_id:number}|null;recovery:RecoverySummary|null}>(`${this.base}/jobs/${id}/diagnosis`); }
   prepareSceneRetry(id:string, scene_id:number) { return this.http.post<{prepared:boolean;scene_id:number}>(`${this.base}/jobs/${id}/prepare-scene-retry`, {scene_id,output_absent:true}); }
   submit(kind:string, body:object) { return this.http.post<Job>(`${this.base}/jobs/${kind}`, body); }
   action(id:string, action:string) { return this.http.post<Job>(`${this.base}/jobs/${id}/${action}`, {}); }

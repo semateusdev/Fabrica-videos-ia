@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import subprocess
 import tempfile
 import random
@@ -56,19 +57,42 @@ class EdgeTTS:
 def default_settings():
     return {'provider_name': os.environ.get('COLOMBIA_TTS_PROVIDER', 'edge-tts'),
             'voice': os.environ.get('COLOMBIA_TTS_VOICE', 'es-MX-JorgeNeural'),
-            'ambient_volume': float(os.environ.get('COLOMBIA_AMBIENT_VOLUME', '0.25')),
+            'ambient_volume': float(os.environ.get('COLOMBIA_AMBIENT_VOLUME', '0')),
             'ducking': os.environ.get('COLOMBIA_DUCKING', '1') != '0'}
 
 
 def channel_audio_settings(snapshot):
     """Translate an immutable generic channel snapshot into audio-only options."""
+    colombia = snapshot.get('id') == 'colombia_antano'
+    ambience_category = snapshot.get('ambience_category', 'auto')
+    if colombia and ambience_category == 'none':
+        ambience_category = 'auto'
+    sound_effects = snapshot.get('sound_effects', True)
+    if colombia and not sound_effects:
+        sound_effects = True
     return {'provider_name':'edge-tts', 'voice':snapshot.get('audio_voice', 'es-MX-JorgeNeural'),
-            'ambient_volume':snapshot.get('audio_ambient_volume', 0.25) if snapshot.get('original_audio_enabled', True) else 0,
+            'ambient_volume':0,
             'ducking':snapshot.get('audio_ducking', True), 'narration':snapshot.get('narration_enabled', True),
             'narration_volume':snapshot.get('narration_volume', 1.0), 'loudness_lufs':snapshot.get('audio_loudness_lufs', -16),
-            'ambience_category':snapshot.get('ambience_category', 'none'), 'ambience_volume':snapshot.get('ambience_volume', 0.45),
-            'sound_effects':snapshot.get('sound_effects', False), 'effects_volume':snapshot.get('effects_volume', 0.7),
+            'ambience_category':ambience_category, 'ambience_volume':snapshot.get('ambience_volume', 0.45),
+            'sound_effects':sound_effects, 'effects_volume':snapshot.get('effects_volume', 0.7),
             'ambience_asset':snapshot.get('ambience_asset'), 'effect_assets':snapshot.get('effect_assets', {})}
+
+
+def auto_ambience_category(scenes):
+    """Choose a neutral or context-matched ambience without using generated audio."""
+    text = ' '.join(str(scene.get(key, '')) for scene in scenes
+                    for key in ('t2v_prompt_en', 'prompt', 'action', 'narration_es')).lower()
+    groups = [
+        (('rain', 'lluvia', 'storm', 'tormenta'), 'rain'),
+        (('river', 'stream', 'water', 'waterfall', 'rio', 'río', 'agua'), 'river'),
+        (('mountain', 'wind', 'viento', 'montana', 'montaña'), 'mountain_wind'),
+        (('forest', 'jungle', 'selva', 'bosque', 'tree', 'trees', 'arbol', 'árbol', 'moss', 'foliage', 'vegetation'), 'forest'),
+    ]
+    for words, category in groups:
+        if re.search(r'\b(?:' + '|'.join(re.escape(word) for word in words) + r')\b', text):
+            return category
+    return 'gentle'
 
 
 def voices_and_samples(project, provider=None):
@@ -92,7 +116,7 @@ def voices_and_samples(project, provider=None):
     return colombian
 
 
-def produce_audio(project, base_video, clips, scenes, voice='es-MX-JorgeNeural', ambient_volume=0.25, ducking=True, provider=None, provider_name='edge-tts', narration=True, narration_volume=1.0, loudness_lufs=-16, ambience_category='none', ambience_volume=0.45, sound_effects=False, effects_volume=0.7, ambience_asset=None, effect_assets=None):
+def produce_audio(project, base_video, clips, scenes, voice='es-MX-JorgeNeural', ambient_volume=0.0, ducking=True, provider=None, provider_name='edge-tts', narration=True, narration_volume=1.0, loudness_lufs=-16, ambience_category='none', ambience_volume=0.45, sound_effects=False, effects_volume=0.7, ambience_asset=None, effect_assets=None):
     project = Path(project).resolve()
     base_video = Path(base_video).resolve()
     clips = [Path(p).resolve() for p in clips]
@@ -102,15 +126,19 @@ def produce_audio(project, base_video, clips, scenes, voice='es-MX-JorgeNeural',
     if (len(clips) != len(scenes) or not clips or not 0 <= ambient_volume <= 1 or
             not math.isfinite(narration_volume) or not 0 <= narration_volume <= 2 or
             not math.isfinite(loudness_lufs) or not -30 <= loudness_lufs <= -10 or
-            ambience_category not in ('none','forest','rain','river','mountain_wind','custom') or
+            ambience_category not in ('none','auto','forest','rain','river','mountain_wind','custom') or
             (ambience_category == 'custom' and not ambience_asset) or
             not math.isfinite(ambience_volume) or not 0 <= ambience_volume <= 2 or
             not math.isfinite(effects_volume) or not 0 <= effects_volume <= 2):
         raise ValueError('Invalid clips, scenes or ambient volume')
+    # MiniMax scene audio is never reused. Narration, added ambience and
+    # effects are the only audio layers in the delivery.
+    ambient_volume = 0.0
     ffmpeg = resolve_media_tool('ffmpeg')
     folder = project / 'audio'; cache = folder / 'narration'; cache.mkdir(parents=True, exist_ok=True)
     settings = {'provider': provider.name if narration else 'none', 'voice': voice, 'ambient_volume': ambient_volume,
-                'ducking': ducking, 'max_speed': 1.35, 'version': 1}
+                'ducking': ducking, 'max_speed': 1.35, 'narration_gap': 0.08,
+                'narration_layout': 'continuous_across_scenes', 'version': 3}
     if not narration: settings['narration'] = False
     if narration_volume != 1.0: settings['narration_volume'] = narration_volume
     if loudness_lufs != -16: settings['loudness_lufs'] = loudness_lufs
@@ -131,7 +159,7 @@ def produce_audio(project, base_video, clips, scenes, voice='es-MX-JorgeNeural',
     if abs(base_info['duration'] - elapsed) > max(0.25, len(clips) / 24):
         raise ValueError('Scene durations do not match the disclosed video')
     records = []
-    for scene, info, start in (zip(scenes, clip_info, starts) if narration else ()):
+    for scene, info in (zip(scenes, clip_info) if narration else ()):
         text = scene.get('narration_es', '').strip()
         if not text: raise ValueError(f"Scene {scene['id']} has no narration")
         key = hashlib.sha256(json.dumps([provider.name, voice, text], ensure_ascii=False).encode()).hexdigest()
@@ -148,16 +176,49 @@ def produce_audio(project, base_video, clips, scenes, voice='es-MX-JorgeNeural',
                 os.link(tmpfile, target)
                 save(meta, {'sha256': digest, 'duration': length, 'voice': voice, 'provider': provider.name})
         length = duration(target)
-        available = info['duration'] - 0.12
-        speed = max(1.0, length / available)
-        if speed > settings['max_speed']:
-            save(folder / 'recovery.json', {'status': 'timing_error', 'scene_id': scene['id'], 'duration': length,
-                                          'available': available, 'narration_sha256': sha(target), 'settings': settings})
-            raise ValueError(f"Scene {scene['id']} narration cannot fit without exceeding {settings['max_speed']}x")
+        if settings['narration_layout'] == 'continuous_across_scenes':
+            # The voice flows across cuts, so a single scene does not have to
+            # contain its narration. The total duration is validated below.
+            speed = 1.0
+        else:
+            available = max(0.1, info['duration'] - 0.12)
+            speed = max(1.0, length / available)
+            if speed > settings['max_speed']:
+                save(folder / 'recovery.json', {'status': 'timing_error', 'scene_id': scene['id'], 'duration': length,
+                                              'available': available, 'narration_sha256': sha(target), 'settings': settings})
+                raise ValueError(f"Scene {scene['id']} narration cannot fit without exceeding {settings['max_speed']}x")
         records.append({'id': scene['id'], 'text_sha256': hashlib.sha256(text.encode()).hexdigest(),
                         'audio': target.relative_to(project).as_posix(), 'audio_sha256': sha(target),
-                        'source_duration': length, 'speed': speed, 'start': start,
-                        'end': start + length / speed, 'scene_duration': info['duration']})
+                        'source_duration': length, 'speed': speed, 'scene_duration': info['duration']})
+    if records:
+        # Keep the voice continuous across scene cuts instead of waiting for
+        # each scene start and leaving a hole after short passages.
+        gap = settings['narration_gap']
+        gap_total = gap * (len(records) - 1)
+        available = None
+        if settings['narration_layout'] == 'continuous_across_scenes':
+            # Gaps are fixed, so only the spoken time can be sped up.
+            available = base_info['duration'] - gap_total
+            natural = sum(rec['source_duration'] for rec in records)
+            if available <= 0:
+                raise ValueError('Narration gaps exceed the video duration')
+            factor = max(1.0, natural / available)
+        else:
+            natural = sum(rec['source_duration'] / rec['speed'] for rec in records)
+            factor = max(1.0, (natural + gap_total) / base_info['duration'])
+        if factor > settings['max_speed']:
+            culprit = max(records, key=lambda rec: rec['source_duration'])
+            save(folder / 'recovery.json', {'status': 'timing_error', 'scene_id': culprit['id'],
+                                          'mode': settings['narration_layout'], 'duration': culprit['source_duration'],
+                                          'available': available, 'speed': factor,
+                                          'narration_sha256': culprit['audio_sha256'], 'settings': settings})
+            raise ValueError(f"Scene {culprit['id']} narration cannot fit without exceeding {settings['max_speed']}x")
+        cursor = 0.0
+        for rec in records:
+            rec['speed'] = rec['speed'] * factor if settings['narration_layout'] != 'continuous_across_scenes' else factor
+            rec['start'] = cursor
+            rec['end'] = cursor + rec['source_duration'] / rec['speed']
+            cursor = rec['end'] + gap
     sound_events = []
     def add_sound(category, start, length, volume, loop, scene_id=None, asset_override=None):
         asset = (asset_override or sound_asset(project, category, len(sound_events))).resolve()
@@ -165,7 +226,9 @@ def produce_audio(project, base_video, clips, scenes, voice='es-MX-JorgeNeural',
             raise ValueError('Sound asset is outside the project audio directory')
         sound_events.append({'category':category, 'start':start, 'duration':length, 'volume':volume, 'loop':loop,
                              'scene_id':scene_id, 'asset':asset.relative_to(project).as_posix(), 'asset_sha256':sha(asset)})
-    if ambience_category != 'none':
+    if ambience_category == 'auto':
+        add_sound(auto_ambience_category(scenes), 0.0, base_info['duration'], ambience_volume, True)
+    elif ambience_category != 'none':
         custom = import_channel_sound(project, ambience_asset) if ambience_category == 'custom' else None
         add_sound(ambience_category, 0.0, base_info['duration'], ambience_volume, True, asset_override=custom)
     if sound_effects:
@@ -199,7 +262,7 @@ def produce_audio(project, base_video, clips, scenes, voice='es-MX-JorgeNeural',
     for event in sound_events: args += (['-stream_loop', '-1'] if event['loop'] else []) + ['-i', str(project / event['asset'])]
     filters = []
     for i, info in enumerate(clip_info):
-        if info['has_audio']:
+        if info['has_audio'] and ambient_volume > 0:
             filters.append(f'[{i+1}:a]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=duration={info["duration"]},asetpts=PTS-STARTPTS,afade=t=in:d=0.06,afade=t=out:st={max(0,info["duration"]-0.06)}:d=0.06[e{i}]')
         else:
             filters.append(f'anullsrc=r=48000:cl=stereo,atrim=duration={info["duration"]},asetpts=PTS-STARTPTS[e{i}]')
@@ -295,7 +358,7 @@ def starter_asset(folder, category, variation=0):
     target = folder / f'{category}_{variation}_v1.wav'
     if target.exists(): return target
     rate = 16000
-    continuous = category in ('forest', 'mountain_wind', 'rain', 'river', 'insects')
+    continuous = category in ('forest', 'mountain_wind', 'rain', 'river', 'insects', 'gentle')
     length = 4.0 if continuous else 0.55
     rng = random.Random(f'original-sound-v1:{category}:{variation}')
     state = 0.0

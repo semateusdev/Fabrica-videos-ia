@@ -1,4 +1,40 @@
+# Production errors, accents and scroll polish - 2026-12-09
+
+Repaired malformed Spanish text in the Production, Studio and Info UI and restored ternary operators that had been replaced during the encoding pass. Added a dedicated `Errores y recuperación` section to Production that aggregates the job error, error events, ComfyUI scene diagnosis, failed or rejected scenes and a safe summary of known recovery files. The diagnosis endpoint now returns public fields from `audio/recovery.json`, delivery/research manifest presence and recovery-backup counts without exposing hashes, settings or credentials. Scroll areas now use pearl-green scrollbars on an obsidian track, stable gutters, contained overscroll and responsive behavior.
+
+Recovery review: `proyectos/colombia_antano/cuando_las_familias_en_colombia_recorrian_los_barrios_para_visitar_pes/audio/recovery.json` reports `timing_error` for scene 4: generated narration 9.288 s versus 6.463 s available at the configured cap. The latest audio job completed; the preserved narrated delivery and postproduction export report audio. Earlier failed jobs remain in the audit trail. No source media, models or credentials were changed.
+
+Evidence: `npm.cmd run build` passed. `npm.cmd run test -- --include=src/app/features/production.spec.ts --include=src/app/features/studio.spec.ts` passed 4 tests. `.venv-lora\Scripts\python.exe -m unittest backend.tests.test_scene_recovery -q` passed 5 tests. Browser visual acceptance remains pending. Backups: `frontend_backup_errors_scroll_20261209` and `backend_backup_errors_recovery_20261209`.
+
+# Petrol teal theme - 2026-12-09
+
+Updated the existing frontend visual theme from pearl-green to dark petrol teal and electric cyan while preserving layout, spacing, typography, icons, routes, responsive rules and application behavior. The existing `:root` token names now carry the new palette, with added input, hover, border, glow, on-primary and semantic success tokens. Global styles, inline component styles, SVG wave stops, progress fills, focus outlines and existing glow effects were recolored; warning and error colors remain distinct.
+
+Evidence: `postcss.parse()` validated `frontend/src/styles.css` (`CSS parse OK`, 33,672 bytes). TypeScript `transpileModule` syntax checks reported no diagnostics in the recolored files; the remaining 21 diagnostics are pre-existing invalid em-dash characters in `frontend/src/app/features/info.ts`, `production.ts` and `studio.ts`, which were not touched. `npm.cmd run build` remains blocked by the sandbox denying reads of `C:\Users\smate` and by those pre-existing TypeScript errors, so build/test success is not claimed. Browser visual acceptance remains pending. Pre-change backup: `frontend_backup_theme_20261209`.
+
+Validation note: `ng test --watch=false` also failed before executing tests due to the same sandbox read denial and pre-existing TypeScript/template errors.
+
+Motion pass: added ambient drift, navigation/online pulses, card and media hover, input focus glow, button sheen, wave, progress and chart animations, all under `prefers-reduced-motion: no-preference`. CSS parse passed; no additional build or unit-test runs were performed per user request.
+
+# Production and Studio timing UI - 2026-12-09
+
+The Producción and Estudio screens were redesigned against `specs/design-references/approved-ui.png`, preserving the obsidian canvas, layered dark panels, fine borders and pearl-green accents. Producción now has active/completed counters, richer job cards, a four-part work summary, a per-scene generation-time panel with proportional bars, and a clearer event timeline. Estudio now has project meta chips, per-scene timing badges, a generation-time strip, a larger preview with version metadata, and a project summary card.
+
+Scene generation timing is exposed by the project details API. New Colombia scenes persist `completed_at` and `generation_seconds`; Timo continues to use its existing `duration_minutes`. For older projects without explicit timings, the adapter derives an estimate from the next scene submission or the clip modification time and marks it as estimated. The UI never presents an estimate as measured data.
+
+Evidence: `npm.cmd run build` passed outside the sandbox. Focused frontend tests `production.spec.ts` and `studio.spec.ts` passed 3 tests. Full frontend test run passed 32 tests with 2 pre-existing `publications.spec.ts` failures caused by a missing `ActivatedRoute` provider, unrelated to this change. Backend `tests.test_project_timing` and `tests.test_historical_topic_pipeline` passed 12 tests; `py_compile` passed. The full local suite was blocked by the GPU lock held by an active recovery job for another project (10 environmental errors), not by these changes. No media, model inference or provider call was made. Browser visual acceptance remains pending.
+
+# Narration timing recovery - 2026-12-09
+
+Colombia continuous narration no longer requires each scene to contain its own narration. A scene may span cuts as long as the total spoken time plus fixed gaps fits the video at or below the 1.35x cap. The speed factor now reserves gap time before computing the required rate, so the final words are not trimmed. Postproduction subtitle validation accepts cross-scene narration and checks the recorded end against the delivery duration. Timing failures now return an actionable Spanish message instead of the generic production error.
+
+Recovered `cuando_las_familias_en_colombia_recorrian_los_barrios_para_visitar_pes`: generated `final/video_narrado_f8c9b325bdac329b7fcb.mp4` (26.4 s, 576x1024, AAC 48 kHz stereo) and `postproduction/export_24246236ed3d6e71fcac.mp4` with burned Spanish subtitles and the channel watermark. ffprobe reports audio present; volumedetect reports mean -19.5 dB and max -1.5 dB; FFmpeg decode passed. The silent assembly, source clips and original `proyecto.json` backup were preserved. A frame at 2 s shows the burned Spanish subtitles and the top-right channel watermark. Human audiovisual review remains pending.
+
+Evidence: `.venv-lora\Scripts\python.exe -m unittest tests.test_audio_production tests.test_postproduction backend.tests.test_backend -q` passed 22 tests; full local discovery `-m unittest discover -s tests -p "test_*.py" -q` passed 148 tests; `py_compile` passed for the modified modules and tests. Pre-change backup: `backend_backup_narration_timing_20261209`.
+
 # Project status — 2026-12-04
+
+MiniMax audio muting (2026-12-09): Narrated topic deliveries no longer mix the original audio generated inside MiniMax clips. The audio stage forces that layer to zero and feeds silence into the scene concatenation, then adds narration, automatically inferred or configured ambience, and prompt-derived effects as postproduction layers. Colombia channel defaults now omit original generated audio, use `auto` ambience and enable sound effects; legacy channel views are normalized accordingly. The channel editor no longer offers the original-audio controls and documents the omission. Tests: full local-only `tests` discovery passed 146 tests; full backend discovery passed 248 tests outside the sandbox; Angular tests passed 34 and the production build passed outside the sandbox. No provider call, paid request, video generation or source-media change was made. Pre-change files are in `backend_backup_mute_minimax_audio_20261209` and `frontend_backup_mute_minimax_audio_20261209`.
 
 TikTok Desktop Login Kit (2026-12-09): Sandbox and Production now store independent application credentials. The registered loopback callback uses a fixed path and any explicit loopback port (backend default `http://127.0.0.1:8765/api/auth/tiktok/callback`) and completes the official Desktop OAuth 2.0 flow with persisted, one-use state and TikTok's hexadecimal SHA-256 PKCE challenge. The backend supports the configured scope pool (`user.info.basic`, `user.info.profile`, `user.info.stats`, `video.list`, optional `video.upload`), keeps partially granted accounts connected with only the capabilities actually authorized, encrypts tokens with DPAPI, refreshes before expiry, persists rotation atomically, moves invalid refresh grants to `reconnect_required`, revokes with bounded requests, and keeps multiple accounts and dynamic channel mappings independent. Display API endpoints expose account/profile/statistics and published-video list results with sanitized permission/API errors. The Spanish Angular interface exposes environment selection, write-only credentials, redirect URI, connect/reconnect/disconnect, granted permissions, token status, account details, videos and available capabilities. Manual publishing and the explicit creator-inbox upload remain intact; `SEND_TO_USER_INBOX` is still pending user completion and only `PUBLISH_COMPLETE` is publication confirmation.
 
@@ -281,3 +317,37 @@ Evidence: focused Facebook suites passed 39 tests in the final rerun, including 
 All provider tests used mocked Graph API responses. No real Meta account, credential, upload or publication was used. Remaining requirements: Meta app review/access level, Page content-creation tasks, Reels API eligibility and audience/format constraints must still be satisfied for public Reels; successful token validation does not guarantee public publishing. Public URLs appear only when Meta returns an approved HTTPS permalink. Backups: `backend_backup_facebook_direct_token_20261209` and `frontend_backup_facebook_direct_token_20261209`.
 
 The Reels implementation was checked on 2026-12-09 against Meta's official Reels publishing guide (HTTP 200), confirming `POST /{page_id}/video_reels`, the `rupload.facebook.com/video-upload` host, start/upload/finish phases, Unix `scheduled_publish_time`, `DRAFT`/`SCHEDULED`/`PUBLISHED` states, boolean `is_ai_generated`, the required Page permissions and the 30-published-Reels-per-24-hours rate limit. No live Meta upload was performed.
+
+# Colombia visual authenticity prompts - 2026-12-09
+
+Added `colombia_prompt_config.json` as the editable creative guide for Colombia de Antaño. Both the creative plan and cinematic prompt stages now receive guidance for region-specific settings, varied Colombian people and faces, climate- and period-appropriate wardrobe and textiles, local materials and architecture, ordinary daily life, light and ambience, and explicit scene-to-scene continuity. Flags, coats of arms, logos, maps, lettering and the word Colombia are reserved for scenes that explicitly require them, so national symbols cannot substitute for genuine local detail.
+
+The guide can be overridden per channel through `prompt_config` fields or the existing `visual_instructions` setting. It improves creative direction only: it is not a factual source, does not relax research caution and does not replace human audiovisual review. Existing saved plans and prompts are not rewritten on recovery.
+
+Evidence: `.venv-lora\Scripts\python.exe -m unittest tests.test_colombia_creative -q` passed 2 tests. No provider call, paid request, media generation or source-media modification was made. Pre-change backups are in `backend_backup_colombia_style_20261209`. Human review of generated videos remains required.
+
+## Regional guides and pre-submission audit
+
+Expanded the editable prompt configuration with region-specific direction for the Andean highlands, Caribbean coast, Pacific lowlands, Eastern plains, Amazon foothills and insular Caribbean. Region selection uses city, department, landscape and cultural cues from the topic and saved plan, so prompts avoid mixing incompatible climates, clothing, architecture and daily objects.
+
+Newly generated Colombia prompts are now audited before they are saved or sent to MiniMax H3. Each must include at least 30 words of concrete shot detail, a recognizable Colombian place or region, an explicit period or era, and local materials, architecture or environment; if people are present, period-appropriate clothing is required too. A failed audit raises an error and blocks generation instead of allowing a weak prompt through. Passed audits record region and per-scene status in `creative/prompt_audit.json`. Existing saved prompts remain untouched.
+
+Evidence: `.venv-lora\Scripts\python.exe -m unittest tests.test_colombia_creative tests.test_dynamic_topic_pipeline.DynamicTopicPipelineTests.test_colombia_planner_preserves_specialized_prompt_and_uses_model_snapshot -q` passed 4 tests. No provider call, paid request, media generation or source-media modification was made. The audit is structural and cannot prove historical or regional accuracy; human review of generated videos remains required. Backup: `backend_backup_colombia_style_20261209`.
+
+# Futuristic motion refinements - 2026-12-09
+
+Strengthened the scene-progress donut with a pulsing arc glow, a breathing halo and a brighter cyan sweep. `Interrumpido` and error production chips now pulse in their semantic amber color only when the production is one of the two most recent across active jobs and recent projects. Added a continuous low-contrast petrol-teal background field with a slowly drifting grid and aurora behind every screen. All motion remains inside `prefers-reduced-motion: no-preference`; layout, typography, routes and behavior are unchanged.
+
+Evidence: `postcss.parse()` validated `frontend/src/styles.css` (`CSS parse OK`); `git diff --check` reported no whitespace errors. Per user request, no build or unit-test run was performed for this visual pass. Pre-change backup: `frontend_backup_motion_20261209`.
+
+# Motion visibility fixes - 2026-12-09
+
+Progress-ring animation is now applied only while scene completion is below 100%; completed rings remain static. The background atmosphere now uses layered gradients on `.app-shell` itself, so the drifting petrol-teal grid and cyan/petrol auroras cannot be hidden by stacking order. Chip alert selection now reflects the two newest active jobs and the two newest recent projects, and pulses their semantic amber background, border and glow. Scene chips for `running`/`generating` scenes now use an animated cyan fill whose width follows the project scene percentage, with a flowing gradient during generation.
+
+Evidence: `postcss.parse()` validated `frontend/src/styles.css` (`CSS parse OK`); TypeScript syntax validation of `frontend/src/app/features/home.ts` passed. Per user request, no build or unit-test run was performed for this visual pass. Pre-change backup: `frontend_backup_motion2_20261209`.
+
+# Home copy and scene-progress cleanup - 2026-12-09
+
+Removed the hero headline, hero subtitle and create-panel subtitle from the home screen, and increased the `Crea tu video` heading to 30px. The active scene chip now uses the completed-scene semantic colors and a solid fill that grows with the production scene percentage; the moving gradient and shimmer were removed.
+
+Evidence: `postcss.parse()` validated `frontend/src/styles.css` (`CSS parse OK`); TypeScript syntax validation of `frontend/src/app/features/home.ts` passed. No build or unit-test run was performed per user request. Pre-change backup: `frontend_backup_motion3_20261209`.

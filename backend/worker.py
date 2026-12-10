@@ -39,6 +39,11 @@ def finish_colombia(job_id, row):
 
 def safe_error(exc):
     """Return public, sanitized diagnostics without leaking provider responses or paths."""
+    text = str(exc)
+    if 'narration cannot fit without exceeding' in text:
+        return 'La narración no cabe en el video sin superar el límite de velocidad. Revisa audio/recovery.json y acorta el texto o amplía la duración.'
+    if 'Narration exceeds the delivery duration' in text or 'Invalid narration timing' in text:
+        return 'La narración no coincide con la duración del video. Revisa audio/recovery.json antes de reintentar.'
     from urllib.parse import urlsplit
     import requests
     chain = []

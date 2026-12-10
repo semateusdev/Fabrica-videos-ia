@@ -20,7 +20,7 @@ import { Api,MediaReport,Publication } from '../core/api';
 @if(dueTime){<p>Hora en {{item.recommendation_timezone || 'America/Bogota'}}: {{preview()}}</p>}
 <button type="button" class="subtle-button" [disabled]="busy() || !dueTime" (click)="schedule()">Guardar recordatorio</button></details>
 @if(message()){<p class="notice" role="status">{{message()}}</p>}@if(error()){<p class="form-error" role="alert">{{error()}}</p>}
-</section>`,styles:[`.tiktok-manual{margin-top:20px;padding-top:16px;border-top:1px solid #355046}.tiktok-manual p{margin:9px 0}.tiktok-manual a{color:#a5f6d1;text-decoration:underline}.tiktok-manual details{margin-top:14px}.tiktok-manual summary{cursor:pointer;color:#baf2d5}`]})
+</section>`,styles:[`.tiktok-manual{margin-top:20px;padding-top:16px;border-top:1px solid #16434a}.tiktok-manual p{margin:9px 0}.tiktok-manual a{color:#00f5e5;text-decoration:underline}.tiktok-manual details{margin-top:14px}.tiktok-manual summary{cursor:pointer;color:#00f5e5}`]})
 export class TikTokManualComponent implements OnChanges {
  @Input({required:true}) item!:Publication;@Output() changed=new EventEmitter<void>();
  api=inject(Api);busy=signal(false);message=signal('');error=signal('');mediaState=signal('');derivativeState=signal('');derivativeReport=signal<MediaReport|null>(null);dueTime='';

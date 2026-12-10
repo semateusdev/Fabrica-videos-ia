@@ -29,7 +29,8 @@ class NotificationTests(unittest.TestCase):
     def create_preparation(self, notify_completion=False):
         platforms = {name: publishing.PlatformSettings(enabled=name=='youtube') for name in ('youtube','facebook','tiktok')}
         publishing.save_settings('channel', publishing.PublishingSettings(enabled=True, platforms=platforms), 0)
-        job = jobs.create('new_video', 'channel', 'project', parameters={'text':'A topic', 'channel_snapshot':{'name':'Example'}})
+        with patch.object(notifications, 'add_job_queued'):
+            job = jobs.create('new_video', 'channel', 'project', parameters={'text':'A topic', 'channel_snapshot':{'name':'Example'}})
         jobs.update(job['id'], 'running')
         context = nullcontext() if notify_completion else patch.object(notifications, 'add_job_completion')
         with context:
@@ -40,7 +41,8 @@ class NotificationTests(unittest.TestCase):
     def test_video_completion_notifies_without_publication_configuration(self):
         self.recipient()
         notifications.set_telegram_enabled(True)
-        job = jobs.create('new_video', 'channel', 'project', parameters={'text':'Un video terminado', 'channel_snapshot':{'name':'Example'}})
+        with patch.object(notifications, 'add_job_queued'):
+            job = jobs.create('new_video', 'channel', 'project', parameters={'text':'Un video terminado', 'channel_snapshot':{'name':'Example'}})
         jobs.update(job['id'], 'running')
         self.assertTrue(delivery_events.complete(job, ('postproduction/file.mp4', 'a'*64)))
         self.assertFalse(delivery_events.complete(job, ('postproduction/file.mp4', 'a'*64)))
@@ -58,7 +60,8 @@ class NotificationTests(unittest.TestCase):
         self.assertEqual(notifications.history()[0]['telegram_state'], 'sent')
 
     def test_recovery_completion_is_notified_when_the_original_job_failed(self):
-        recovered = jobs.create('recovery', 'channel', 'project', parameters={'text':'Un video recuperado', 'channel_snapshot':{'name':'Example'}})
+        with patch.object(notifications, 'add_job_queued'):
+            recovered = jobs.create('recovery', 'channel', 'project', parameters={'text':'Un video recuperado', 'channel_snapshot':{'name':'Example'}})
         jobs.update(recovered['id'], 'running')
         self.assertTrue(delivery_events.complete(recovered))
         items = notifications.history()
@@ -66,6 +69,60 @@ class NotificationTests(unittest.TestCase):
         self.assertEqual(items[0]['kind'], 'production_completed')
         self.assertIn('Recuperaci\u00f3n terminada', items[0]['message'])
         self.assertIsNone(items[0]['telegram_state'])
+
+    def test_rich_director_messages_cover_queue_start_scene_and_completion(self):
+        self.recipient()
+        notifications.set_telegram_enabled(True)
+        job = jobs.create('new_video', 'channel', 'project', parameters={
+            'text': '<b>Historia & café</b>', 'scenes': 2, 'duration': 5,
+            'channel_snapshot': {'name': 'Example'}})
+        jobs.update(job['id'], 'running')
+        self.assertTrue(notifications.add_job_started(job))
+        self.assertTrue(notifications.add_scene_completed(job, 1, 2))
+        self.assertTrue(delivery_events.complete(job, ('postproduction/file.mp4', 'a' * 64)))
+        items = notifications.history()
+        self.assertEqual({item['kind'] for item in items},
+                         {'production_queued', 'production_started', 'scene_completed', 'production_completed'})
+        self.assertTrue(all('Director' in item['message'] for item in items))
+        with patch('backend.credential_vault.unprotect', return_value='secret'), \
+             patch.object(telegram_integration, '_call', side_effect=[{'message_id': number} for number in range(1, 5)]) as send:
+            for _ in range(4):
+                self.assertTrue(notifications.dispatch_one())
+            self.assertFalse(notifications.dispatch_one())
+        payloads = [call.args[2] for call in send.call_args_list]
+        self.assertTrue(all(payload['parse_mode'] == 'HTML' for payload in payloads))
+        self.assertTrue(all('<b>Director</b>' in payload['text'] for payload in payloads))
+        queued = next(payload for payload in payloads if 'Nueva producción en cola' in payload['text'])
+        self.assertIn('&lt;b&gt;Historia &amp; café&lt;/b&gt;', queued['text'])
+        self.assertNotIn('<b>Historia & café</b>', queued['text'])
+        completed = next(payload for payload in payloads if 'Video final listo' in payload['text'])
+        self.assertIn('<b>Estado</b>', completed['text'])
+        self.assertIn('postproduction/file.mp4', completed['text'])
+
+    def test_scene_completion_milestones_are_deduplicated(self):
+        job = jobs.create('new_video', 'channel', 'project', parameters={'text':'Escenas', 'scenes':2})
+        jobs.update(job['id'], 'running')
+        one = [{'id': 1, 'status': 'completed'}, {'id': 2, 'status': 'pending'}]
+        two = [{'id': 1, 'status': 'completed'}, {'id': 2, 'status': 'completed'}]
+        jobs._notify_scene_completions(job, one, [])
+        jobs._notify_scene_completions(job, two, one)
+        jobs._notify_scene_completions(job, two, two)
+        scenes = [item for item in notifications.history() if item['kind'] == 'scene_completed']
+        self.assertEqual(len(scenes), 2)
+        self.assertTrue(all('Director' in item['message'] for item in scenes))
+
+    def test_failure_and_cancellation_are_important_movements(self):
+        failed = jobs.create('new_video', 'channel', 'project', parameters={'text':'Falla'})
+        jobs.update(failed['id'], 'running')
+        jobs.update(failed['id'], 'failed', 'No se pudo completar')
+        cancelled = jobs.create('audio', 'channel', 'audio_project')
+        jobs.cancel(cancelled['id'])
+        items = notifications.history()
+        kinds = [item['kind'] for item in items]
+        self.assertIn('production_failed', kinds)
+        self.assertIn('production_cancelled', kinds)
+        failed_item = next(item for item in items if item['kind'] == 'production_failed')
+        self.assertIn('No se reintentó automáticamente', failed_item['message'])
 
     def test_persistent_deduplicated_in_app_event_default_no_telegram(self):
         self.create_preparation()

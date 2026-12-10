@@ -173,7 +173,14 @@ def generate_topic_project(project_dir):
             video=get_video_result(result); _download_video(video,clip); probe=probe_video(clip); decode=_decode_video(clip)
             if abs(probe['duration']-state['generated_duration_seconds'])>0.25: raise ValueError('MiniMax output duration does not match the submitted frame count')
             _validate_generation_dimensions(probe, generation_format)
-            state.update({'status':'completed','video':video,'clip':clip.relative_to(project).as_posix(),'clip_sha256':_sha(clip),'probe':probe,'decode':decode})
+            completed_at=datetime.now(timezone.utc)
+            state.update({'status':'completed','video':video,'clip':clip.relative_to(project).as_posix(),'clip_sha256':_sha(clip),'probe':probe,'decode':decode,
+                          'completed_at':completed_at.isoformat()})
+            if isinstance(state.get('submitted_at'),str):
+                try:
+                    state['generation_seconds']=round((completed_at-datetime.fromisoformat(state['submitted_at'])).total_seconds(),3)
+                except ValueError:
+                    pass
             state.pop('error',None); save_json(meta_path,metadata)
         except Exception as exc:
             state['status']='technical_error';state['error']=str(exc);metadata['status']='technical_error';save_json(meta_path,metadata);raise

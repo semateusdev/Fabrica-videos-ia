@@ -26,6 +26,12 @@ class PlatformSettings(BaseModel):
     enabled: bool = False
     automatic: bool = False
     account_id: str | None = Field(default=None, max_length=200)
+    mode: str = Field(default='APPROVAL_REQUIRED', pattern='^(MANUAL|APPROVAL_REQUIRED|AUTOMATIC)$')
+
+    def effective_mode(self) -> str:
+        # `automatic` predates the explicit per-platform mode. Preserve an
+        # already-granted automatic consent rather than silently changing it.
+        return 'AUTOMATIC' if self.automatic else self.mode
 
 
 class PublishingSettings(BaseModel):
@@ -92,6 +98,14 @@ class PublishingSettings(BaseModel):
     @classmethod
     def valid_platforms(cls, value):
         if set(value) != {'youtube', 'facebook', 'tiktok'}: raise ValueError('Expected the three supported platforms')
+        for platform, options in value.items():
+            if options.mode == 'AUTOMATIC' and platform not in ('youtube', 'facebook'):
+                raise ValueError('Automatic publication is not available for this platform')
+            if options.mode == 'AUTOMATIC' and not options.automatic:
+                options.automatic = True
+            if options.mode != 'AUTOMATIC' and options.automatic:
+                # Legacy automatic=True without a mode keeps automatic consent.
+                options.mode = 'AUTOMATIC'
         return value
 
 
@@ -113,7 +127,10 @@ def initialize():
             ('recommended_at', 'TEXT'), ('recommendation_timezone', 'TEXT'), ('rationale', 'TEXT'),
             ('media_report', 'TEXT'), ('analysis_state', "TEXT NOT NULL DEFAULT 'none'"),
             ('metadata_source', "TEXT NOT NULL DEFAULT 'fallback'"), ('editorial_snapshot','TEXT'),
-            ('published_at', 'TEXT'), ('public_url', 'TEXT'), ('remote_id', 'TEXT'), ('remote_scheduled_at', 'TEXT')):
+            ('published_at', 'TEXT'), ('public_url', 'TEXT'), ('remote_id', 'TEXT'), ('remote_scheduled_at', 'TEXT'),
+            ('authorization_source', 'TEXT'), ('authorized_at', 'TEXT'), ('blocked_reason', 'TEXT'),
+            ('last_error', 'TEXT'), ('destination_name', 'TEXT'), ('source_job_id', 'TEXT'),
+            ('publication_visibility', "TEXT NOT NULL DEFAULT 'public'")):
             if name not in columns:
                 db.execute(f'ALTER TABLE publications ADD COLUMN {name} {declaration}')
         db.executescript('''CREATE TABLE IF NOT EXISTS publication_events (
@@ -126,6 +143,12 @@ def initialize():
             WHEN OLD.state != NEW.state
             BEGIN INSERT INTO publication_events(publication_id,previous_state,state,created_at)
                  VALUES(NEW.id,OLD.state,NEW.state,strftime('%Y-%m-%dT%H:%M:%fZ','now')); END;''')
+        db.execute('''CREATE TABLE IF NOT EXISTS publication_authorizations (
+            id TEXT PRIMARY KEY, publication_id TEXT NOT NULL, platform TEXT NOT NULL,
+            account_id TEXT, artifact_hash TEXT NOT NULL, metadata_revision INTEGER NOT NULL,
+            configuration_revision INTEGER NOT NULL, metadata_digest TEXT NOT NULL,
+            visibility TEXT, schedule_intent TEXT, source TEXT NOT NULL, created_at TEXT NOT NULL)''')
+        db.execute('CREATE INDEX IF NOT EXISTS publication_authorizations_pub ON publication_authorizations(publication_id,created_at)')
 
 
 def events_after(cursor,limit=100):
@@ -163,13 +186,14 @@ def save_settings(channel, settings, expected_revision, automatic_consent=False,
         if settings.remote_fallback_enabled and (remote_fallback_consent is not True or not settings.enabled or settings.agent_mode!='local' or settings.remote_fallback_project_limit<=0):
             raise ConfigurationError('Explicit remote fallback consent and a positive project limit are required')
         for platform, options in settings.platforms.items():
-            if options.automatic and platform not in ('youtube','facebook'): raise ConfigurationError('Automatic publication is not available for this platform')
+            mode = options.effective_mode()
+            if mode == 'AUTOMATIC' and platform not in ('youtube','facebook'): raise ConfigurationError('Automatic publication is not available for this platform')
             consent=automatic_consent if platform=='youtube' else facebook_automatic_consent
             disclosure=settings.youtube_auto_synthetic if platform=='youtube' else settings.facebook_auto_synthetic
-            if options.automatic and (consent is not True or not settings.enabled or not options.enabled
+            if mode == 'AUTOMATIC' and (consent is not True or not settings.enabled or not options.enabled
                 or not options.account_id or disclosure is None or settings.audience_classification=='unset'):
                 raise ConfigurationError('Explicit automatic publication consent and complete platform settings are required')
-            if options.automatic:
+            if mode == 'AUTOMATIC':
                 channel_row=db.execute('''SELECT c.archived,r.config FROM channels c JOIN channel_revisions r
                     ON r.channel_id=c.id AND r.revision=c.revision WHERE c.id=?''',(channel,)).fetchone()
                 if not channel_row or channel_row['archived']: raise ConfigurationError('Channel is unavailable')
@@ -213,7 +237,7 @@ def save_settings(channel, settings, expected_revision, automatic_consent=False,
             db.execute('''INSERT INTO youtube_auto_authorization_history(channel_id,configuration_revision,account_id,action,settings_snapshot,occurred_at)
                 VALUES(?,?,?,'revoked',NULL,?)''',(channel,previous['configuration_revision'],previous['account_id'],now()))
         db.execute('DELETE FROM youtube_auto_authorizations WHERE channel_id=?',(channel,))
-        if settings.platforms['youtube'].automatic:
+        if settings.platforms['youtube'].effective_mode() == 'AUTOMATIC':
             db.execute('INSERT INTO youtube_auto_authorizations VALUES(?,?,?,?)',
                        (channel,revision+1,settings.platforms['youtube'].account_id,now()))
             db.execute('''INSERT INTO youtube_auto_authorization_history(channel_id,configuration_revision,account_id,action,settings_snapshot,occurred_at)
@@ -223,7 +247,7 @@ def save_settings(channel, settings, expected_revision, automatic_consent=False,
             db.execute('''INSERT INTO facebook_auto_authorization_history(channel_id,configuration_revision,account_id,action,settings_snapshot,occurred_at)
                 VALUES(?,?,?,'revoked',NULL,?)''',(channel,previous_fb['configuration_revision'],previous_fb['account_id'],now()))
         db.execute('DELETE FROM facebook_auto_authorizations WHERE channel_id=?',(channel,))
-        if settings.platforms['facebook'].automatic:
+        if settings.platforms['facebook'].effective_mode() == 'AUTOMATIC':
             db.execute('INSERT INTO facebook_auto_authorizations VALUES(?,?,?,?)',(channel,revision+1,settings.platforms['facebook'].account_id,now()))
             db.execute('''INSERT INTO facebook_auto_authorization_history(channel_id,configuration_revision,account_id,action,settings_snapshot,occurred_at)
                 VALUES(?,?,?,'authorized',?,?)''',(channel,revision+1,settings.platforms['facebook'].account_id,settings.model_dump_json(),now()))
@@ -315,11 +339,16 @@ def process_delivery():
                         manual_reminders.add_initial(db,publication_id,slot)
                     if platform=='tiktok':
                         manual_media.enqueue(db,publication_id)
-                    if platform=='youtube' and options.automatic and options.account_id:
+                    if platform=='youtube' and options.effective_mode()=='AUTOMATIC' and options.account_id:
                         youtube_automatic.enqueue(db,publication_id,delivery['channel'],revision,options.account_id,delivery['job_id'])
-                    if platform=='facebook' and options.automatic and options.account_id:
+                    if platform=='facebook' and options.effective_mode()=='AUTOMATIC' and options.account_id:
                         facebook_automatic.enqueue(db,publication_id,delivery['channel'],revision,options.account_id,delivery['job_id'])
         db.execute("UPDATE production_delivery_outbox SET state='processed' WHERE job_id=?", (delivery['job_id'],))
+        try:
+            from backend import telegram_publication
+            telegram_publication.queue_ready(delivery['channel'], delivery['project'])
+        except Exception:
+            pass
     return True
 
 

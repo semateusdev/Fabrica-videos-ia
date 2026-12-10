@@ -260,8 +260,13 @@ def status(job_id: str):
 @router.get('/jobs/{job_id}/diagnosis')
 def job_diagnosis(job_id: str):
     job = status(job_id)
-    try: return {'diagnosis': scene_recovery.diagnosis(job)}
-    except (OSError, ValueError, HTTPException): return {'diagnosis': None}
+    diagnosis = None
+    recovery_summary = None
+    try: diagnosis = scene_recovery.diagnosis(job)
+    except (OSError, ValueError, HTTPException): pass
+    try: recovery_summary = scene_recovery.summary(job)
+    except (OSError, ValueError, HTTPException): pass
+    return {'diagnosis': diagnosis, 'recovery': recovery_summary}
 
 @router.post('/jobs/{job_id}/prepare-scene-retry')
 def prepare_scene_retry(job_id: str, request: SceneRetryConfirmation):

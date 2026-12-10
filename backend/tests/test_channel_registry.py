@@ -95,7 +95,10 @@ class ChannelRegistryTests(unittest.TestCase):
         with patch.dict(os.environ, {'COLOMBIA_TTS_VOICE':'es-CO-SalomeNeural', 'COLOMBIA_AMBIENT_VOLUME':'0.3', 'COLOMBIA_DUCKING':'0'}):
             items = {item['id']:item for item in self.client.get('/api/channels').json()}
         self.assertEqual(items['colombia_antano']['audio_voice'], 'es-CO-SalomeNeural')
-        self.assertEqual(items['colombia_antano']['audio_ambient_volume'], 0.3)
+        self.assertFalse(items['colombia_antano']['original_audio_enabled'])
+        self.assertEqual(items['colombia_antano']['audio_ambient_volume'], 0)
+        self.assertEqual(items['colombia_antano']['ambience_category'], 'auto')
+        self.assertTrue(items['colombia_antano']['sound_effects'])
         self.assertFalse(items['colombia_antano']['audio_ducking'])
         self.assertTrue(items['colombia_antano']['watermark_enabled'])
         self.assertEqual(items['colombia_antano']['research_strategy'], 'colombia_historical')
@@ -126,6 +129,10 @@ class ChannelRegistryTests(unittest.TestCase):
         with patch.dict(os.environ, {'COLOMBIA_TTS_VOICE':'es-CO-SalomeNeural'}):
             colombia = normalized_config('colombia_antano', {'name':'Colombia'})
         self.assertEqual(colombia['audio_voice'], 'es-CO-SalomeNeural')
+        self.assertFalse(colombia['original_audio_enabled'])
+        self.assertEqual(colombia['audio_ambient_volume'], 0)
+        self.assertEqual(colombia['ambience_category'], 'auto')
+        self.assertTrue(colombia['sound_effects'])
         self.assertTrue(colombia['watermark_enabled'])
 
     def test_legacy_cli_defaults_follow_real_revision_history(self):

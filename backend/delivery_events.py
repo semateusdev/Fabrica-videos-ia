@@ -80,7 +80,7 @@ def complete(job, verified=None):
             return False
         db.execute('INSERT INTO events(job_id,type,data,created_at) VALUES(?,?,?,?)',
                    (job['id'], 'state', json.dumps({'state': 'completed', 'error': None}), stamp))
-        notifications.add_job_completion(db, job, verified=bool(verified))
+        notifications.add_job_completion(db, job, verified=verified)
         if job['kind'] == 'new_video' and verified:
             db.execute('INSERT OR IGNORE INTO production_delivery_outbox(job_id,channel,project,artifact_path,artifact_hash,created_at) VALUES(?,?,?,?,?,?)',
                        (job['id'], job['channel'], job['project'], verified[0], verified[1], stamp))

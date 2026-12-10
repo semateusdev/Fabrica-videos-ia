@@ -62,25 +62,25 @@ import { Api, FacebookPage, FacebookStatus } from '../core/api';
 </div>
 @if(message()){<p class="notice" role="status">{{message()}}</p>}@if(error()){<p class="form-error" role="alert">{{error()}}</p>}
 </details>`,styles:[`
-.facebook-setup{border-top:1px solid #283735;padding:14px 0;color:#bfd2c9}
-.facebook-setup summary{cursor:pointer;color:#baf2d5;font-weight:600}
-.facebook-setup p{margin:12px 0}.facebook-setup a{color:#a5f6d1;text-decoration:underline}
+.facebook-setup{border-top:1px solid #102e34;padding:14px 0;color:#94adb3}
+.facebook-setup summary{cursor:pointer;color:#00f5e5;font-weight:600}
+.facebook-setup p{margin:12px 0}.facebook-setup a{color:#00f5e5;text-decoration:underline}
 .method-switch{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0}
-.method-switch button{padding:9px 13px;border:1px solid #315248;border-radius:999px;background:#0f1918;color:#a9c7ba;cursor:pointer}
-.method-switch button.active{border-color:#8de5bc;background:linear-gradient(135deg,#173a2d,#234f3f);color:#e5fff4;box-shadow:0 0 18px #70daa52b}
-.setup-card{padding:16px;border:1px solid #2d443c;border-radius:14px;background:linear-gradient(150deg,#111918,#0d1313);box-shadow:inset 0 1px #ffffff08}
-.setup-card h3{margin:0 0 12px;color:#dcf8ea;font-size:15px}.setup-card label,.facebook-setup label{display:grid;gap:8px;margin:14px 0;color:#bfd2c9}
-.facebook-setup input{width:100%;padding:10px;background:#101a1b;color:#f2f7f5;border:1px solid #35534a;border-radius:9px;min-width:0}
-.credential-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.optional{color:#819a8f;font-size:11px;font-weight:400}
-.page-list{display:grid;gap:12px;margin-top:16px}.page-card{padding:15px;border:1px solid #2d5a49;border-radius:14px;background:#101918;box-shadow:0 0 24px #55c99612}
+.method-switch button{padding:9px 13px;border:1px solid #16434a;border-radius:999px;background:#081b20;color:#94adb3;cursor:pointer}
+.method-switch button.active{border-color:#00e5d4;background:linear-gradient(135deg,#102e34,#0c252b);color:#f0f7f8;box-shadow:0 0 18px #00e5d42b}
+.setup-card{padding:16px;border:1px solid #16434a;border-radius:14px;background:linear-gradient(150deg,#081b20,#061114);box-shadow:inset 0 1px #ffffff08}
+.setup-card h3{margin:0 0 12px;color:#f0f7f8;font-size:15px}.setup-card label,.facebook-setup label{display:grid;gap:8px;margin:14px 0;color:#94adb3}
+.facebook-setup input{width:100%;padding:10px;background:#081b20;color:#f0f7f8;border:1px solid #16434a;border-radius:9px;min-width:0}
+.credential-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.optional{color:#647f86;font-size:11px;font-weight:400}
+.page-list{display:grid;gap:12px;margin-top:16px}.page-card{padding:15px;border:1px solid #16434a;border-radius:14px;background:#081b20;box-shadow:0 0 24px #00e5d412}
 .page-card.warning{border-color:#725d36;background:#191810;box-shadow:none}
 .page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.page-head>div{display:grid;gap:4px;min-width:0}
-.page-head strong{color:#f2f7f5;overflow-wrap:anywhere}.page-head small{color:#8fa99d;overflow-wrap:anywhere}
+.page-head strong{color:#f0f7f8;overflow-wrap:anywhere}.page-head small{color:#94adb3;overflow-wrap:anywhere}
 .status-badge{align-self:flex-start;padding:4px 9px;border:1px solid #7a643c;border-radius:999px;color:#f0c978;background:#211b0e;font-size:11px;white-space:nowrap}
-.status-badge.ok{border-color:#4b9b79;color:#aef6d2;background:#10271d}
+.status-badge.ok{border-color:var(--success-border);color:var(--success-text);background:var(--success-bg)}
 .connection-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px;margin:14px 0}
-.connection-facts div{display:grid;gap:3px;min-width:0}.connection-facts span{color:#7f9a8f;font-size:10px;text-transform:uppercase;letter-spacing:.06em}
-.connection-facts strong{color:#dcece5;font-size:12px;font-weight:500;overflow-wrap:anywhere}
+.connection-facts div{display:grid;gap:3px;min-width:0}.connection-facts span{color:#647f86;font-size:10px;text-transform:uppercase;letter-spacing:.06em}
+.connection-facts strong{color:#f0f7f8;font-size:12px;font-weight:500;overflow-wrap:anywhere}
 .page-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 @media(max-width:640px){.credential-grid,.connection-facts{grid-template-columns:1fr}.page-head{flex-direction:column}}
 `]})

@@ -72,6 +72,9 @@ def initialize():
 def normalized_config(ident, config):
     """Fill new fields without altering old revisions or legacy defaults."""
     values = {key:value for key,value in config.items() if key in ChannelDraft.model_fields}
+    if ident != 'timo':
+        # Generated MiniMax scene audio is omitted from every narrated delivery.
+        values.update(original_audio_enabled=False, audio_ambient_volume=0.0)
     if ident == 'timo':
         # Preserve the legacy child-directed channel policy in normalized snapshots.
         config = {**config, 'publication_audience_required':'made_for_kids'}
@@ -86,6 +89,11 @@ def normalized_config(ident, config):
                            'audio_ducking':audio['ducking'], 'watermark_enabled':True,
                            'watermark':default_colombia_watermark()}.items():
             values.setdefault(key, value)
+        values.update(original_audio_enabled=False, audio_ambient_volume=0.0)
+        if values.get('ambience_category') in (None, 'none'):
+            values['ambience_category'] = 'auto'
+        if values.get('sound_effects') is False:
+            values['sound_effects'] = True
         if values.get('watermark_enabled') and not values.get('watermark'):
             values['watermark'] = default_colombia_watermark()
     if config.get('watermark') and 'watermark_enabled' not in values:

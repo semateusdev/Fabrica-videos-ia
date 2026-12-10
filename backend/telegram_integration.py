@@ -44,7 +44,7 @@ def _revoke_notification_deliveries(db):
 
 
 def _call(token, method, payload=None):
-    if method not in ('getMe', 'getUpdates', 'sendMessage'):
+    if method not in ('getMe', 'getUpdates', 'sendMessage', 'editMessageText', 'answerCallbackQuery', 'deleteMessage'):
         raise IntegrationError('Unsupported Telegram operation')
     try:
         response = requests.post('https://api.telegram.org/bot' + token + '/' + method,
@@ -57,6 +57,25 @@ def _call(token, method, payload=None):
         return body['result']
     except (requests.RequestException, ValueError, KeyError, TypeError):
         # requests exceptions can contain the URL, which includes the bot token.
+        raise IntegrationError('Telegram could not be reached or returned an invalid response') from None
+
+
+def _call_upload(token, method, payload, path):
+    """Multipart upload for explicitly requested video previews."""
+    if method != 'sendVideo':
+        raise IntegrationError('Unsupported Telegram upload')
+    try:
+        with open(path, 'rb') as media:
+            response = requests.post('https://api.telegram.org/bot' + token + '/' + method,
+                                     data=payload, files={'video': media}, timeout=(10, 120),
+                                     allow_redirects=False)
+        if response.status_code != 200:
+            raise IntegrationError('Telegram rejected the upload')
+        body = response.json()
+        if not isinstance(body, dict) or body.get('ok') is not True:
+            raise IntegrationError('Telegram could not complete the upload')
+        return body['result']
+    except (requests.RequestException, ValueError, KeyError, TypeError, OSError):
         raise IntegrationError('Telegram could not be reached or returned an invalid response') from None
 
 
@@ -163,8 +182,13 @@ def send_test():
     row = _row()
     if not row or not row['verified_chat_id']:
         raise IntegrationError('A verified recipient is required')
+    text = ('<b>Prueba de conexión</b>\n\n'
+            '👤 <b>Director</b>, la conexión con AI Video Factory está confirmada.\n\n'
+            '<b>Estado</b>\n✅ Bot y destinatario verificados.\n\n'
+            '<i>Los próximos avisos de producción llegarán con este mismo formato.</i>')
     result = _call(credential_vault.unprotect(row['token_cipher']), 'sendMessage',
-                   {'chat_id': row['verified_chat_id'], 'text': 'AI Video Factory: conexión de prueba confirmada.'})
+                   {'chat_id': row['verified_chat_id'], 'text': text,
+                    'parse_mode': 'HTML', 'disable_web_page_preview': True})
     if not isinstance(result, dict) or not isinstance(result.get('message_id'), int):
         raise IntegrationError('Telegram did not confirm the test message')
     return {'sent': True}

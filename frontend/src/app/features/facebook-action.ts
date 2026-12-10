@@ -25,7 +25,7 @@ import { Api, FacebookAttempt, Publication } from '../core/api';
 @if(monitorNeedsReview() && ['outcome_unknown','processing','scheduled_remote'].includes(a.state)){<p class="form-error">La consulta automática se detuvo. Revisa la página y consulta el estado en Facebook.</p>}
 @if(a.state==='manual_action_required'){<p class="form-error">La respuesta de Meta requiere revisión en la página.</p>}}
 @if(message()){<p class="notice" role="status">{{message()}}</p>}@if(error()){<p class="form-error" role="alert">{{error()}}</p>}
-</section>`,styles:[`.facebook-action{margin-top:20px;padding-top:16px;border-top:1px solid #355046}.facebook-action p{margin:9px 0;overflow-wrap:anywhere}.facebook-action .confirmation{display:flex;align-items:flex-start;gap:9px}.facebook-action .confirmation input{width:auto;flex:none;margin-top:4px}`]})
+</section>`,styles:[`.facebook-action{margin-top:20px;padding-top:16px;border-top:1px solid #16434a}.facebook-action p{margin:9px 0;overflow-wrap:anywhere}.facebook-action .confirmation{display:flex;align-items:flex-start;gap:9px}.facebook-action .confirmation input{width:auto;flex:none;margin-top:4px}`]})
 export class FacebookActionComponent implements OnChanges {
  @Input({required:true}) item!:Publication;@Input() paused=true;@Output() changed=new EventEmitter<void>();
  private api=inject(Api);attempt=signal<FacebookAttempt|null>(null);monitorNeedsReview=signal(false);automaticState=signal('');pageName=signal('');busy=signal(false);error=signal('');message=signal('');

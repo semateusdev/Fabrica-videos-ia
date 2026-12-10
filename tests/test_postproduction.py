@@ -21,6 +21,19 @@ class PostproductionTests(unittest.TestCase):
             record['narrations'][0]['text_sha256'] = 'wrong'
             with self.assertRaises(ValueError): subtitles(project, record)
 
+    def test_subtitles_allow_continuous_narration_across_scene_cuts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory)
+            text = 'Hola mundo'
+            (project / 'escenas.json').write_text('{"scenes":[{"id":1,"narration_es":"Hola mundo"}]}', encoding='utf-8')
+            rec = {'id': 1, 'text_sha256': hashlib.sha256(text.encode()).hexdigest(),
+                   'start': 1.5, 'end': 4.3, 'scene_duration': 2}
+            result = subtitles(project, {'narrations': [rec]}, duration_seconds=4.4)
+            self.assertIn('00:00:01,500 --> 00:00:04,300', result)
+            rec['end'] = 4.6
+            with self.assertRaisesRegex(ValueError, 'exceeds the delivery duration'):
+                subtitles(project, {'narrations': [rec]}, duration_seconds=4.4)
+
     def test_timo_rejects_subtitles_before_accessing_media(self):
         with self.assertRaises(ValueError):
             export('.', 'missing.mp4', 'timo', {'subtitles': True})

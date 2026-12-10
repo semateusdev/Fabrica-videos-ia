@@ -15,7 +15,7 @@ import {Api,Publication,TikTokAttempt} from '../core/api';
 @if(a.state==='failed'){<p class="form-error">TikTok rechazó la carga: {{a.fail_reason || 'revisa el archivo y los permisos'}}.</p>}
 @if(a.state==='published'){<p class="notice">TikTok confirmó la publicación completa. No se proporcionó una URL pública verificable.</p>}}
 @if(message()){<p class="notice" role="status">{{message()}}</p>}@if(error()){<p class="form-error" role="alert">{{error()}}</p>}
-</section>`,styles:[`.tiktok-official{margin-top:18px;padding-top:16px;border-top:1px solid #355046}.tiktok-official p{margin:9px 0}.tiktok-official .consent{display:flex;gap:10px;align-items:flex-start;margin:12px 0}.tiktok-official .consent input{margin-top:3px}`]})
+</section>`,styles:[`.tiktok-official{margin-top:18px;padding-top:16px;border-top:1px solid #16434a}.tiktok-official p{margin:9px 0}.tiktok-official .consent{display:flex;gap:10px;align-items:flex-start;margin:12px 0}.tiktok-official .consent input{margin-top:3px}`]})
 export class TikTokActionComponent implements OnChanges {
  @Input({required:true}) item!:Publication;@Input() paused=true;@Output() changed=new EventEmitter<void>();
  api=inject(Api);attempt=signal<TikTokAttempt|null>(null);busy=signal(false);error=signal('');message=signal('');approved=false;

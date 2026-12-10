@@ -11,15 +11,27 @@ from backend.config import ROOT
 from backend.events import emit, now
 from backend.persistence import connect, initialize
 
+
+def _notify(function, *args, **kwargs):
+    """Milestones must never turn a successful production step into a failure."""
+    try:
+        from backend import notifications
+        return function(notifications, *args, **kwargs)
+    except Exception:
+        return False
+
 def get(job_id):
     with connect() as db:
         row = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
     return dict(row) if row else None
 
 def update(job_id, state, error=None, pid=None):
+    previous = get(job_id)
     with connect() as db:
         db.execute('UPDATE jobs SET state=?,updated_at=?,error=?,pid=? WHERE id=?', (state, now(), error, pid, job_id))
     emit(job_id, 'state', {'state': state, 'error': error})
+    if state == 'failed' and (not previous or previous['state'] != 'failed'):
+        _notify(lambda notifications: notifications.add_job_failure(get(job_id), error))
 
 def create(kind, channel, project, source=None, branding=False, parameters=None, *, snapshot_channel=False):
     job_id = uuid.uuid4().hex
@@ -69,7 +81,9 @@ def create(kind, channel, project, source=None, branding=False, parameters=None,
         db.execute('INSERT INTO jobs(id,channel,project,kind,source,branding,state,created_at,updated_at,parameters) VALUES(?,?,?,?,?,?,?,?,?,?)',
                    (job_id, channel, project, kind, source, branding, 'queued', stamp, stamp, json.dumps(parameters) if parameters else None))
     emit(job_id, 'state', {'state': 'queued'})
-    return get(job_id)
+    job = get(job_id)
+    _notify(lambda notifications: notifications.add_job_queued(job))
+    return job
 
 def cancel(job_id):
     with connect() as db:
@@ -79,7 +93,30 @@ def cancel(job_id):
         new = 'cancelled' if state == 'queued' else 'cancellation_requested' if state == 'running' else state
         db.execute('UPDATE jobs SET state=?,updated_at=? WHERE id=?', (new, now(), job_id))
     if new != state: emit(job_id, 'state', {'state': new})
-    return get(job_id)
+    job = get(job_id)
+    if new != state:
+        _notify(lambda notifications: notifications.add_job_cancelled(job, requested=new == 'cancellation_requested'))
+    return job
+
+
+def _scene_snapshot(job):
+    try:
+        return details(job['channel'], job['project'])['scenes']
+    except Exception:
+        return []
+
+
+def _scene_signature(scenes):
+    return [{'id': scene.get('id'), 'status': scene.get('status')} for scene in scenes]
+
+
+def _notify_scene_completions(job, scenes, previous):
+    previous_status = {str(scene.get('id')): scene.get('status') for scene in previous or []}
+    total = len(scenes)
+    for scene in scenes:
+        scene_id = scene.get('id')
+        if scene.get('status') == 'completed' and previous_status.get(str(scene_id)) != 'completed':
+            _notify(lambda notifications: notifications.add_scene_completed(job, scene_id, total))
 
 def pid_alive(pid):
     if not pid: return False
@@ -108,7 +145,9 @@ class Manager:
         with connect() as db:
             rows = db.execute("SELECT id FROM jobs WHERE state IN ('running','queued','cancellation_requested')").fetchall()
             db.execute("UPDATE jobs SET state='interrupted', updated_at=? WHERE state IN ('running','queued','cancellation_requested')", (now(),))
-        for row in rows: emit(row['id'], 'state', {'state': 'interrupted'})
+        for row in rows:
+            emit(row['id'], 'state', {'state': 'interrupted'})
+            _notify(lambda notifications, job_id=row['id']: notifications.add_job_interrupted(get(job_id)))
         self.thread = threading.Thread(target=self.run, daemon=True); self.thread.start()
     def run(self):
         while not self.stop.wait(.3):
@@ -123,18 +162,25 @@ class Manager:
             emit(job_id, 'state', {'state': 'running'})
             emit(job_id, 'stage', {'stage': job['kind']})
             emit(job_id, 'log', {'message': 'Production entry point started; detailed engine output is kept private.'})
+            _notify(lambda notifications: notifications.add_job_started(get(job_id)))
             try:
                 # Output is intentionally not forwarded: engine logs may contain secrets.
                 proc = subprocess.Popen([sys.executable, '-u', '-m', 'backend.worker', job_id], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                previous = None
+                previous_scenes = _scene_snapshot(job)
+                previous = _scene_signature(previous_scenes)
                 while proc.poll() is None:
-                    try:
-                        scene_states = [{'id': s.get('id'), 'status': s.get('status')} for s in details(job['channel'], job['project'])['scenes']]
-                        if scene_states != previous:
-                            emit(job_id, 'scene_progress', {'scenes': scene_states})
-                            previous = scene_states
-                    except Exception: pass  # Project may not exist yet while the engine creates it.
+                    current_scenes = _scene_snapshot(job)
+                    scene_states = _scene_signature(current_scenes)
+                    if scene_states != previous:
+                        emit(job_id, 'scene_progress', {'scenes': scene_states})
+                        _notify_scene_completions(job, current_scenes, previous_scenes)
+                        previous_scenes, previous = current_scenes, scene_states
                     time.sleep(.5)
+                current_scenes = _scene_snapshot(job)
+                scene_states = _scene_signature(current_scenes)
+                if scene_states != previous:
+                    emit(job_id, 'scene_progress', {'scenes': scene_states})
+                    _notify_scene_completions(job, current_scenes, previous_scenes)
                 code = proc.returncode
                 if get(job_id)['state'] in ('cancelled', 'interrupted'):
                     continue

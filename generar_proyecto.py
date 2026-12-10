@@ -3,6 +3,7 @@ import json
 import random
 import argparse
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from recuperar_generacion import check_generation
@@ -227,6 +228,7 @@ def _generate_project_locked(project_dir, validate_images=None):
             status["duration_minutes"] = round(
                 (time.time() - start) / 60, 2
             )
+            status["completed_at"] = datetime.now(timezone.utc).isoformat()
 
             save_json(metadata_file, metadata)
 

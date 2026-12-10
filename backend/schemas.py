@@ -32,14 +32,14 @@ class ChannelDraft(BaseModel):
     narration_language: str | None = Field(default=None, pattern=r'^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$')
     narration_enabled: bool = True
     narration_volume: float = Field(default=1.0, ge=0, le=2, allow_inf_nan=False)
-    original_audio_enabled: bool = True
-    audio_ambient_volume: float = Field(default=0.25, ge=0, le=1, allow_inf_nan=False)
+    original_audio_enabled: bool = False
+    audio_ambient_volume: float = Field(default=0.0, ge=0, le=1, allow_inf_nan=False)
     audio_ducking: bool = True
     audio_loudness_lufs: float = Field(default=-16, ge=-30, le=-10, allow_inf_nan=False)
-    ambience_category: Literal['none', 'forest', 'rain', 'river', 'mountain_wind', 'custom'] = 'none'
+    ambience_category: Literal['none', 'auto', 'forest', 'rain', 'river', 'mountain_wind', 'custom'] = 'auto'
     ambience_asset: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}\.(?:wav|mp3|flac)$')
     ambience_volume: float = Field(default=0.45, ge=0, le=2, allow_inf_nan=False)
-    sound_effects: bool = False
+    sound_effects: bool = True
     effects_volume: float = Field(default=0.7, ge=0, le=2, allow_inf_nan=False)
     effect_assets: dict[Literal['footsteps_grass', 'footsteps_soil', 'footsteps_rocks', 'footsteps_wood', 'jump', 'landing', 'splash', 'object', 'leaves'], Annotated[str, Field(pattern=r'^[a-f0-9]{64}\.(?:wav|mp3|flac)$')]] = Field(default_factory=dict, max_length=9)
     timo_ambience_enabled: bool = True

@@ -28,6 +28,37 @@ def diagnosis(job, *, project=None):
     return None
 
 
+def summary(job):
+    """Return only fixed, public facts from known project recovery files."""
+    if job['kind'] not in ('new_video', 'video', 'recovery', 'audio', 'postproduction'):
+        return None
+    project = project_path(job['channel'], job['project'])
+    result = {}
+    audio = project / 'audio' / 'recovery.json'
+    if audio.is_file():
+        try:
+            data = json.loads(audio.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            data = {}
+        if isinstance(data, dict):
+            fields = {}
+            for key in ('status', 'scene_id', 'duration', 'available', 'speed', 'mode'):
+                value = data.get(key)
+                if isinstance(value, (str, int, float)) and not isinstance(value, bool):
+                    fields[key] = value
+            if fields:
+                result['audio'] = fields
+    manifest = project / 'delivery' / 'manifest.json'
+    if manifest.is_file():
+        result['delivery_manifest'] = 'delivery/manifest.json'
+    research = project / 'research' / 'recovery_report.json'
+    if research.is_file():
+        result['research_report'] = 'research/recovery_report.json'
+    backups = project / 'recovery_backups'
+    if backups.is_dir():
+        result['recovery_backups'] = sum(1 for item in backups.iterdir() if item.is_file())
+    return result or None
+
 def prepare_retry(job, scene_id, confirmed):
     if not confirmed:
         raise HTTPException(422, 'Debes confirmar que revisaste la salida de ComfyUI.')

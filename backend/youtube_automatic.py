@@ -78,7 +78,7 @@ def _snapshot(queue):
         or row['auth_revision']!=queue['configuration_revision'] or row['authorized_account']!=queue['account_id']):
         raise AutomaticError('Channel authorization changed')
     settings=publishing.PublishingSettings.model_validate_json(row['settings'])
-    if (not settings.enabled or not settings.platforms['youtube'].enabled or not settings.platforms['youtube'].automatic
+    if (not settings.enabled or not settings.platforms['youtube'].enabled or settings.platforms['youtube'].effective_mode() != 'AUTOMATIC'
         or settings.platforms['youtube'].account_id!=queue['account_id'] or settings.youtube_auto_synthetic is None):
         raise AutomaticError('Automatic publishing is disabled')
     return dict(row),settings

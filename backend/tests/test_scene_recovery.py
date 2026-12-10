@@ -1,4 +1,4 @@
-﻿import json
+import json
 import tempfile
 import unittest
 from contextlib import nullcontext
@@ -56,6 +56,17 @@ class SceneRecoveryTests(unittest.TestCase):
         jobs.create('recovery', 'colombia_antano', 'sample')
         with self.assertRaises(HTTPException): recovery.prepare_retry(self.job, 2, True)
         self.assertEqual(json.loads(self.path.read_text(encoding='utf-8')), self.original)
+    def test_summary_exposes_only_public_recovery_facts(self):
+        audio = self.project / 'audio'; audio.mkdir()
+        (audio / 'recovery.json').write_text(json.dumps({
+            'status': 'timing_error', 'scene_id': 2, 'duration': 9.2, 'available': 6.4,
+            'narration_sha256': 'private', 'settings': {'token': 'private'}}), encoding='utf-8')
+        backups = self.project / 'recovery_backups'; backups.mkdir()
+        (backups / 'before.json').write_text('{}', encoding='utf-8')
+        result = recovery.summary(self.job)
+        self.assertEqual(result['audio'], {'status': 'timing_error', 'scene_id': 2, 'duration': 9.2, 'available': 6.4})
+        self.assertEqual(result['recovery_backups'], 1)
+        self.assertNotIn('private', json.dumps(result))
     def test_existing_clip_prevents_retry(self):
         (self.project / 'videos').mkdir(); (self.project / 'videos' / 'escena_002.mp4').write_bytes(b'existing')
         with self.assertRaises(HTTPException): recovery.prepare_retry(self.job, 2, True)

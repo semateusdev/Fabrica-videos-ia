@@ -24,6 +24,7 @@ from backend.manual_media import ManualMediaManager
 from backend.youtube_automatic import AutomaticManager
 from backend.facebook_automatic import FacebookAutomaticManager
 from backend.publishing_metrics import MetricsRetentionManager
+from backend.telegram_publication import TelegramPublicationManager
 
 def acquire_instance():
     from backend.config import DATABASE
@@ -59,8 +60,9 @@ async def lifespan(app):
     automatic = AutomaticManager(); automatic.start()
     facebook_automatic = FacebookAutomaticManager(); facebook_automatic.start()
     metrics_retention = MetricsRetentionManager(); metrics_retention.start()
+    telegram_publication = TelegramPublicationManager(); telegram_publication.start()
     try: yield
-    finally: metrics_retention.close(); facebook_automatic.close(); automatic.close(); manual_media.close(); reminders.close(); facebook_connection_monitor.close(); facebook_monitor.close(); status_monitor.close(); scheduler.close(); agent.close(); notifications.close(); preparation.close(); manager.close(); instance.close()
+    finally: telegram_publication.close(); metrics_retention.close(); facebook_automatic.close(); automatic.close(); manual_media.close(); reminders.close(); facebook_connection_monitor.close(); facebook_monitor.close(); status_monitor.close(); scheduler.close(); agent.close(); notifications.close(); preparation.close(); manager.close(); instance.close()
 
 app = FastAPI(title='Local AI Video Factory', version='1.0.0', lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=['GET', 'POST', 'PUT'], allow_headers=['Content-Type', 'Range'])

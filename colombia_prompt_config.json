@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "visual_identity": "Colombian visual authenticity means every shot should feel rooted in a recognizable Colombian place, period and community rather than in a generic Latin American or tropical-postcard look.",
+  "region_specificity": "Name and respect the region when the topic allows it: Andean highlands, Caribbean coast, Pacific lowlands, Eastern plains, Amazon foothills or islands. Match its climate, vegetation, geography, building materials, food, objects, music-related instruments and local social rhythms. A cold highland street should not look like a hot coastal plaza.",
+  "people_and_faces": "Show Colombian people of Indigenous, African-descended, mestizo, European-descended and mixed heritage with realistic variation in skin tone, hair texture, facial features, age and body type. Avoid a single homogeneous national face or costume. Recurring characters keep the same face, build, hair, skin tone and clothing.",
+  "wardrobe_and_textiles": "Use period- and climate-appropriate Colombian clothing and textiles: ruanas, ponchos, enaguas, polleras, cotton or linen blouses and shirts, trousers, aprons, pañuelos, turbantes, alpargatas, fique bags, wool cloth and palm-straw hats such as the sombrero vueltiao or aguadeño where the region supports them. Show wear, mending, dust, humidity and hand-made detail. No modern synthetic branding or sportswear.",
+  "architecture_and_objects": "Build the scene from plausible Colombian materials and forms: bahareque, adobe or tapia pisada walls, whitewashed or lime-plastered facades, clay tile or palm-thatch roofs, wooden balconies, interior patios, rejas, carved doors, cobblestone or packed-earth streets, guadua, cane, clay vessels, wooden furniture and hand tools. Keep every object consistent with the era, region and climate.",
+  "daily_life_and_ambience": "Ground the shot in ordinary Colombian daily life: a market plaza with produce and clay or wood containers, a chiva bus, mule cart, tram, bicycle, workshop, kitchen with a fogón, arepas, panela, fruit, sacks, baskets and period tools. Use region-appropriate weather and light such as Andean haze, Caribbean heat and sea light, Pacific rain, llanos dust or Amazon green shade. Compose and grade it like a restrained archival documentary, not a tourist brochure.",
+  "symbols_and_text": "National flags, coats of arms, logos, maps, lettering and the word Colombia appear only when the specific scene explicitly requires them. Never use them as generic decoration, background pattern or a substitute for real local detail. The Colombian atmosphere must come from place, people, materials, dress, light and daily life.",
+  "avoid": "Avoid generic Latin American, Mexican, Caribbean-resort or Andean-fantasy imagery, serapes, mariachi hats, desert villages, tropical postcard beaches, sombrero-and-poncho caricatures, modern electronics, modern vehicles, plastic furniture, branded clothing, fantasy architecture, exaggerated carnival costumes outside the actual context, and unsupported anachronisms.",
+  "continuity": "Repeat the same recurring people, clothing, objects, architecture, colors and weather details across scenes. Describe them explicitly in every self-contained prompt instead of relying on a previous shot.",
+  "regions": {
+    "andean": {
+      "label": "Andean highlands",
+      "cues": ["bogota", "bogotá", "medellin", "medellín", "tunja", "boyaca", "boyacá", "cundinamarca", "narino", "nariño", "pasto", "manizales", "pereira", "armenia", "popayan", "popayán", "neiva", "sogamoso", "duitama", "chia", "chía", "zipaquira", "zipaquirá", "santander", "bucaramanga", "sabana", "cordillera", "paramo", "páramo", "altiplano", "andean", "highland", "eje cafetero"],
+      "guidance": "Use cool highland light, mountain or sabana horizons, fog and damp earth. Prefer bahareque, adobe or tapia pisada walls, whitewash, clay tile roofs, wooden balconies, interior patios and carved doors. Dress people in wool ruanas, ponchos, long skirts, aprons, linen or cotton shirts, trousers, sombrero aguadeño and alpargatas as appropriate. Include fogones, arepas, panela, potatoes, woven baskets, mule carts and chivas when the scene supports them. Avoid hot coastal clothing, palm-thatch beach huts and tropical-resort color."
+    },
+    "caribbean": {
+      "label": "Caribbean coast",
+      "cues": ["cartagena", "barranquilla", "santa marta", "sincelejo", "valledupar", "riohacha", "monteria", "montería", "cienaga", "ciénaga", "caribe", "caribbean", "guajira", "sucre", "cordoba", "córdoba", "atlantico", "atlántico", "magdalena", "bolivar", "bolívar", "costa caribe", "mar caribe", "vueltiao", "cumbia", "gaita", "playa", "beach"],
+      "guidance": "Use heat, strong sea or river light, salt air and vivid but sun-faded color. Prefer whitewashed or lime-plastered walls, wooden balconies, rejas, clay tile or palm-thatch roofs and shaded patios. Show Afro-Colombian, Indigenous, mestizo and mixed families; dress people in light cotton or linen, polleras, enaguas, loose shirts, aprons, turbantes, pañuelos, alpargatas and the sombrero vueltiao where the region supports it. Include fruit, fish, clay vessels, market stalls, gaitas, drums, cumbia and shaded plazas only when context supports them. Avoid generic resort beaches, cruise ships and modern tourist clothing."
+    },
+    "pacific": {
+      "label": "Pacific lowlands",
+      "cues": ["pacifico", "pacífico", "buenaventura", "quibdo", "quibdó", "choco", "chocó", "tumaco", "guapi", "cauca", "istmina", "bajo calima", "pacific coast", "lluvia", "marimba", "selva", "rainforest"],
+      "guidance": "Use dense green rainforest, heavy rain, rivers, humidity and filtered equatorial light. Prefer wooden houses on stilts, palm-thatch roofs, open verandas, river canoes and hand-built paths. Show Afro-Colombian and Indigenous families with region-appropriate hair, skin tones and clothing: loose cotton, skirts, aprons, headwraps, bare feet or sandals, work shirts and woven fibers. Include fishing, plantain, fruit, wooden boats, drums, marimba and river markets when supported. Avoid dry desert imagery, Caribbean resort styling and generic Amazonian costume."
+    },
+    "llanos": {
+      "label": "Eastern plains",
+      "cues": ["llanos", "llanero", "villavicencio", "yopal", "casanare", "arauca", "meta", "vichada", "hato", "joropo", "arpa", "cuatro", "ganado", "cattle"],
+      "guidance": "Use immense open plains, wide skies, heat, dust, cattle and distant tree lines. Prefer low ranch buildings, wooden posts, packed earth, saddles, ropes and river crossings. Dress llaneros in work shirts, trousers, boots, wide-brimmed hats, ponchos or ruanas when cool, and women in practical period skirts or dresses with aprons and hats. Include horses, cattle, harps, cuatros, sacks and saddlebags when context supports them. Avoid highland cobblestone streets, Andean markets and dense rainforest."
+    },
+    "amazon": {
+      "label": "Amazon foothills and rainforest",
+      "cues": ["amazonia", "amazonas", "leticia", "putumayo", "caqueta", "caquetá", "guaviare", "vaupes", "vaupés", "amazon", "canu", "maloka", "rio amazonas", "río amazonas"],
+      "guidance": "Use humid green shade, dirt rivers, rain, mist and dense vegetation. Prefer wooden or palm-thatch houses, open communal spaces, river canoes, woven baskets and handmade tools. Show Indigenous and mixed communities with clothing and body adornment appropriate to the specific people and period, never a generic costume. Include fishing, cassava, plantain, fruit, fibers and forest plants when supported. Avoid Caribbean beaches, Andean colonial plazas and generic tribal fantasy."
+    },
+    "insular": {
+      "label": "Insular Caribbean",
+      "cues": ["san andres", "san andrés", "providencia", "santa catalina", "archipielago", "archipiélago", "isla", "island", "reef", "arrecife"],
+      "guidance": "Use sea light, salt air, reef water and compact island settlements. Prefer pastel or whitewashed wooden houses, verandas, palm roofs, small boats and hand-built paths. Show Afro-Caribbean and mixed island families with light cotton clothing, headwraps, work shirts, skirts, aprons, sandals and straw hats. Include fishing, fruit, boats and market scenes when supported. Avoid generic tropical-island resort imagery, cruise ships and modern leisure styling."
+    }
+  },
+  "audit": {
+    "enabled": true,
+    "minimum_words": 30
+  },
+  "audit_terms": {
+    "period": ["century", "1800s", "1900s", "1910s", "1920s", "1930s", "1940s", "1950s", "1960s", "colonial", "republican", "early twentieth", "mid-twentieth", "late nineteenth", "early nineteenth", "antiguo", "vintage"],
+    "person": ["woman", "women", "man", "men", "child", "children", "girl", "boy", "family", "people", "person", "vendor", "shopkeeper", "artisan", "craftswoman", "craftsman", "worker", "farmer", "driver", "elder", "elderly", "mother", "father", "neighbor", "pedestrian", "crowd", "musician", "cook", "teacher", "priest", "boy", "girl"],
+    "wardrobe": ["skirt", "blouse", "jacket", "coat", "shirt", "dress", "apron", "shawl", "ruana", "poncho", "hat", "sombrero", "trousers", "pants", "boots", "sandals", "alpargatas", "scarf", "tunic", "pollera", "enagua", "turban", "headwrap", "vest", "waistcoat", "uniform", "linen", "wool", "cotton", "fique", "straw", "fabric", "textile", "cloth", "sleeves", "collar", "hem"],
+    "materials": ["adobe", "bahareque", "tapia", "clay", "tile", "thatch", "palm", "wood", "wooden", "stone", "plaster", "lime", "brick", "guadua", "cane", "cobblestone", "earth", "dust", "mud", "iron", "reja", "balcony", "patio", "wall", "roof", "floor", "street", "stall", "awning", "crate", "basket", "textile", "wool", "cotton", "linen", "fique", "leather", "straw", "pottery", "ceramic", "fogon", "fogón"],
+    "place": ["colombia", "colombian"]
+  }
+}

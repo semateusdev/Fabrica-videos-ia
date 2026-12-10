@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -64,17 +65,21 @@ def stamp(seconds):
     return f'{hours:02}:{minutes:02}:{sec:02},{ms:03}'
 
 
-def subtitles(project, fingerprint, words_per_phrase=4):
+def subtitles(project, fingerprint, words_per_phrase=4, duration_seconds=None):
     if type(words_per_phrase) is not int or not 1 <= words_per_phrase <= 20:
         raise ValueError('Invalid subtitle phrase length')
+    if duration_seconds is not None and (not math.isfinite(duration_seconds) or duration_seconds <= 0):
+        raise ValueError('Invalid subtitle duration')
     scenes = {s['id']: s for s in json.loads((project / 'escenas.json').read_text(encoding='utf-8'))['scenes']}
     lines = []
     for rec in fingerprint['narrations']:
         text = scenes[rec['id']]['narration_es'].strip()
         if hashlib.sha256(text.encode()).hexdigest() != rec['text_sha256']:
             raise ValueError('Narration text does not match the audio delivery')
-        if not 0 <= rec['start'] < rec['end'] <= rec['start'] + rec['scene_duration'] + 0.001:
+        if not 0 <= rec['start'] < rec['end']:
             raise ValueError('Invalid narration timing')
+        if duration_seconds is not None and rec['end'] > duration_seconds + 0.05:
+            raise ValueError('Narration exceeds the delivery duration')
         words = text.split()
         chunks = [' '.join(words[i:i + words_per_phrase]) for i in range(0, len(words), words_per_phrase)]
         weights = [max(1, sum(len(word.strip('.,;:¿?¡!')) for word in chunk.split())) for chunk in chunks]
@@ -140,7 +145,8 @@ def export(project, source, channel, options):
         raise ValueError('Subtitles require an audio delivery with narration')
     brand = Path(settings['branding']).resolve() if settings['branding'] else None
     brand_hash = sha(brand) if brand else None
-    subtitle_text = subtitles(project, fingerprint, presentation['subtitle_words_per_phrase']) if settings['subtitles'] else None
+    subtitle_text = subtitles(project, fingerprint, presentation['subtitle_words_per_phrase'],
+                              record.get('probe', {}).get('duration')) if settings['subtitles'] else None
     key_data = {'source_sha256': sha(source), 'channel': channel, 'settings': {**settings, 'branding': brand_hash},
                 'subtitle_sha256': hashlib.sha256(subtitle_text.encode()).hexdigest() if subtitle_text else None, 'version': 7}
     if presentation != PRESENTATION_DEFAULTS:

@@ -14,6 +14,37 @@ from backend.persistence import connect
 router = APIRouter(prefix='/api/publishing', tags=['publishing'])
 
 
+class PrepareRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    channel_id: str = Field(min_length=1, max_length=80)
+    project_id: str = Field(min_length=1, max_length=120)
+    platforms: list[Literal['youtube', 'facebook', 'tiktok']] = Field(min_length=1, max_length=3)
+    title: str | None = Field(default=None, max_length=100)
+
+
+class AuthorizeRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    confirmed: StrictBool
+    visibility: Literal['public', 'unlisted', 'private'] | None = None
+    schedule_intent: Literal['now', 'auth', 'postpone', 'custom'] | None = None
+
+
+class PublishNowRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    confirmed: StrictBool
+
+
+class PublicationScheduleRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    scheduled_at: datetime
+    confirmed: StrictBool
+
+
+class RetryRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    confirmed: StrictBool
+
+
 @router.websocket('/events')
 async def publication_events(ws:WebSocket,after_id:int|None=Query(default=None,ge=0)):
     import asyncio
@@ -286,20 +317,12 @@ def schedule_preview(channel: str, request: SchedulePreview):
 
 
 @router.get('/publications')
-def publications():
-    from backend import publishing_scheduler,manual_reminders
-    publishing.initialize()
-    publishing_scheduler.initialize()
-    manual_reminders.initialize()
-    with connect() as db:
-        rows = db.execute('''SELECT id,channel_id,project_id,platform,account_id,artifact_hash,
-            configuration_revision,publication_revision,state,created_at,updated_at,metadata,metadata_revision,
-            recommended_at,recommendation_timezone,rationale,media_report,analysis_state,metadata_source,published_at,public_url,remote_id,remote_scheduled_at,
-            (SELECT s.scheduled_at FROM publishing_schedules s WHERE s.publication_id=publications.id AND s.state IN ('scheduled','running')) AS local_scheduled_at,
-            (SELECT s.state FROM publishing_schedules s WHERE s.publication_id=publications.id AND s.state IN ('scheduled','running')) AS local_schedule_state,
-            (SELECT r.due_at FROM manual_publication_reminders r WHERE r.publication_id=publications.id AND r.state='pending') AS manual_reminder_at
-            FROM publications ORDER BY created_at DESC,id''').fetchall()
-    return [publication_view(row) for row in rows]
+def publications(channel:str|None=None,platform:str|None=None,account_id:str|None=None,
+                 state:str|None=None,date_from:str|None=None,date_to:str|None=None):
+    from backend import publication_center
+    items=publication_center.list_publications(channel=channel,platform=platform,account_id=account_id,
+                                              state=state,date_from=date_from,date_to=date_to)
+    return items
 
 
 def publication_view(row):
@@ -309,22 +332,113 @@ def publication_view(row):
     return result
 
 
+@router.get('/exports')
+def available_exports(channel: str | None = None):
+    from backend import publication_center
+    return publication_center.completed_exports(channel)
+
+
+@router.get('/channels/{channel}/destinations')
+def channel_destinations(channel: str):
+    from backend import publication_center
+    try:
+        return publication_center.destinations(channel)
+    except publication_center.PublicationError as exc:
+        raise HTTPException(404, str(exc)) from None
+
+
+@router.post('/publications/prepare', status_code=201)
+def prepare_publications(request: PrepareRequest):
+    from backend import publication_center, telegram_publication
+    try:
+        created = publication_center.prepare(request.channel_id, request.project_id, request.platforms,
+                                             metadata={'title': request.title} if request.title else None)
+    except publication_center.PublicationError as exc:
+        raise HTTPException(409, str(exc)) from None
+    try:
+        telegram_publication.queue_ready(request.channel_id, request.project_id)
+    except Exception:
+        pass
+    return created
+
+
+@router.post('/publications/{publication_id}/authorize', status_code=201)
+def authorize_publication(publication_id: str, request: AuthorizeRequest):
+    from backend import publication_center
+    try:
+        return publication_center.authorize(publication_id, confirmed=request.confirmed,
+                                            visibility=request.visibility,
+                                            schedule_intent=request.schedule_intent, source='app')
+    except publication_center.PublicationError as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
+@router.post('/publications/{publication_id}/publish-now')
+def publish_now(publication_id: str, request: PublishNowRequest):
+    from backend import publication_center
+    try:
+        return publication_center.publish_now(publication_id, confirmed=request.confirmed)
+    except publication_center.PublicationError as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
+@router.post('/publications/{publication_id}/schedule')
+def schedule_publication(publication_id: str, request: PublicationScheduleRequest):
+    from backend import publication_center
+    try:
+        return publication_center.schedule(publication_id, request.scheduled_at, confirmed=request.confirmed)
+    except publication_center.PublicationError as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
+@router.post('/publications/{publication_id}/tiktok-start')
+def start_tiktok_publication(publication_id: str, request: PublishNowRequest):
+    from backend import publication_center
+    try:
+        return publication_center.start_tiktok(publication_id, confirmed=request.confirmed)
+    except publication_center.PublicationError as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
+@router.post('/publications/{publication_id}/telegram-proposal', status_code=201)
+def send_telegram_proposal(publication_id: str):
+    from backend import telegram_publication, publication_center
+    item = publication_center._publication(publication_id)
+    if not item:
+        raise HTTPException(404, 'Publication not found')
+    try:
+        result = telegram_publication.propose_video(item['channel_id'], item['project_id'])
+    except telegram_publication.TelegramPublicationError as exc:
+        raise HTTPException(409, str(exc)) from None
+    if not result:
+        raise HTTPException(409, 'Telegram no está habilitado o no hay propuestas pendientes')
+    return result
+
+
+@router.post('/publications/{publication_id}/cancel-publication')
+def cancel_publication(publication_id: str):
+    from backend import publication_center
+    try:
+        return publication_center.cancel(publication_id)
+    except publication_center.PublicationError as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
+@router.post('/publications/{publication_id}/retry-publication')
+def retry_publication(publication_id: str, request: RetryRequest):
+    from backend import publication_center
+    try:
+        return publication_center.retry(publication_id, confirmed=request.confirmed)
+    except publication_center.PublicationError as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
 @router.get('/publications/{publication_id}')
 def publication_details(publication_id: str):
-    from backend import publishing_scheduler,manual_reminders
-    publishing.initialize()
-    publishing_scheduler.initialize()
-    manual_reminders.initialize()
-    with connect() as db:
-        row = db.execute('''SELECT id,channel_id,project_id,platform,account_id,artifact_hash,
-            configuration_revision,publication_revision,state,created_at,updated_at,metadata,metadata_revision,
-            recommended_at,recommendation_timezone,rationale,media_report,analysis_state,metadata_source,published_at,public_url,remote_id,remote_scheduled_at,
-            (SELECT s.scheduled_at FROM publishing_schedules s WHERE s.publication_id=publications.id AND s.state IN ('scheduled','running')) AS local_scheduled_at,
-            (SELECT s.state FROM publishing_schedules s WHERE s.publication_id=publications.id AND s.state IN ('scheduled','running')) AS local_schedule_state,
-            (SELECT r.due_at FROM manual_publication_reminders r WHERE r.publication_id=publications.id AND r.state='pending') AS manual_reminder_at
-            FROM publications WHERE id=?''', (publication_id,)).fetchone()
-    if not row: raise HTTPException(404, 'Publication not found')
-    return publication_view(row)
+    from backend import publication_center
+    item = publication_center._publication(publication_id)
+    if not item: raise HTTPException(404, 'Publication not found')
+    return item
 
 
 @router.get('/publications/{publication_id}/youtube-attempt')

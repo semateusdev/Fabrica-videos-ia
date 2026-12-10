@@ -1,4 +1,18 @@
+# Publication center, authorization and Telegram - 2026-12-09
+
+- [x] Add `backend/publication_center.py` for completed-export discovery, idempotent preparation, per-platform immutable authorization snapshots, filtering, publish-now, schedule, cancel, recoverable retry, guarded TikTok draft start and media inspection before remote writes.
+- [x] Add `GET /api/publishing/channels/{channel}/destinations` and include per-platform readiness in `/api/publishing/exports` so the UI only offers preparable, execution-ready destinations with Spanish reasons.
+- [x] Add explicit per-platform `MANUAL`/`APPROVAL_REQUIRED`/`AUTOMATIC` modes, defaulting new channels to `APPROVAL_REQUIRED` while preserving legacy `automatic=true` consent; guard YouTube/Facebook automatic queueing on `effective_mode() == 'AUTOMATIC'`.
+- [x] Add `backend/telegram_publication.py` with official Bot API inline keyboards, opaque 72h tokens, verified sender/chat checks, two-step confirmation, idempotent callbacks, local long polling, ready outbox and explicit on-request video preview.
+- [x] Rewrite the Angular **Publicaciones** feature with section tabs, filters, ready-export destinations, detail, authorization/execution confirmation and Spanish copy; add publication actions to completed library cards.
+- [x] Emit deduplicated lifecycle notifications for authorization accepted, scheduled, started, confirmed, failed, account expiry and TikTok completion required.
+- [x] Add acceptance tests for existing-export publication without regeneration, multi-platform independence, mode behavior, legacy consent, retry/`outcome_unknown` guards, duplicate-publish protection and TikTok-never-published.
+
+- Evidence: `python -m unittest backend.tests.test_publication_center backend.tests.test_telegram_publication -q` passed 15 tests; full backend discovery passed (see below); `npm.cmd run test` passed 39 tests; `npm.cmd run build` passed. External providers are mocked; no real content was published.
+
 # Current migration
+
+- [x] Repair Spanish accent encoding in the Production, Studio and Info UI, restore ternary operators, add a Production `Errores y recuperación` panel that aggregates job errors, error events, scene diagnosis, failed scenes and safe recovery-file summaries, and polish scrollbars with pearl-green styling. Evidence: `npm.cmd run build` passed; focused Angular tests passed 4; `backend.tests.test_scene_recovery` passed 5. Browser visual acceptance remains pending. Backups: `frontend_backup_errors_scroll_20261209` and `backend_backup_errors_recovery_20261209`.
 
 - [x] Complete TikTok Desktop Login Kit with OAuth 2.0 and PKCE. Added independent Sandbox/Production credential records, the registered `http://127.0.0.1:8765/api/auth/tiktok/callback` endpoint, persisted one-use state, TikTok hexadecimal SHA-256 PKCE, partial-scope handling, DPAPI tokens, automatic refresh/rotation, invalid-refresh reconnection, best-effort revocation, multiple accounts, dynamic channel mapping, Display API account/video/statistics reads, and the Spanish Angular environment/account/capability UI. Preserved manual publishing and the explicit creator-inbox upload with completion in TikTok. Evidence: `.venv-lora\Scripts\python.exe -m unittest backend.tests.test_tiktok_auth backend.tests.test_tiktok_upload_service -q` passed 14; full backend discovery passed 249 outside the sandbox; `npm.cmd run test` passed 34 and `npm.cmd run build` passed. All provider responses were simulated; no real account was contacted, no token or credential was read, and no video was uploaded or published. Backups: `backend_backup_tiktok_desktop_20261209` and `frontend_backup_tiktok_desktop_20261209`. Live-provider and human audiovisual acceptance remain open.
 
@@ -218,3 +232,68 @@ Chart axis unit now occupies its own line inside the chart container, avoiding o
 - [x] Target about 2.7 words per second across the total video duration and concatenate cached scene narration continuously with a short gap instead of waiting for each scene start; existing saved plans and scripts are not rewritten on recovery.
 - Evidence: `.venv-lora\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -q` passed 144 tests; `py_compile` passed for `colombia_creative.py`, `audio_production.py` and the two modified tests. No provider call, paid request, media generation or source-media change was made. Pre-change backups are in `backend_backup_narration_style_20261209`.
 - [ ] Human listening and audiovisual review of newly generated scripts remains required.
+
+# MiniMax audio muting — 2026-12-09
+
+- [x] Force the original MiniMax clip audio to zero in narrated topic deliveries and feed silence into scene concatenation; narration, ambience and effects remain the only audio layers.
+- [x] Default Colombia to no original audio, automatic scene-based ambience and sound effects; normalize legacy channel views and remove the original-audio controls from the channel editor.
+- Evidence: full local-only `tests` discovery passed 146 tests; full backend discovery passed 248 tests outside the sandbox; Angular tests passed 34 and the production build passed outside the sandbox. No provider call, paid request, video generation or source-media change was made. Backups: `backend_backup_mute_minimax_audio_20261209` and `frontend_backup_mute_minimax_audio_20261209`.
+- [ ] Human listening and synchronization review of the new ambience/effects mix remains required.
+
+# Narration timing recovery - 2026-12-09
+
+- [x] Allow continuous Colombia narration to span scene cuts when the total spoken time plus fixed gaps fits the video within the 1.35x speed cap.
+- [x] Reserve gap time before computing the global speed factor so the last narration ends inside the delivery instead of being trimmed.
+- [x] Accept cross-scene narration timing in subtitle generation while validating the recorded end against the delivery duration.
+- [x] Return an actionable Spanish error for narration timing failures instead of the generic production message.
+- Evidence: `.venv-lora\Scripts\python.exe -m unittest tests.test_audio_production tests.test_postproduction backend.tests.test_backend -q` passed 22 tests; full local discovery `-m unittest discover -s tests -p "test_*.py" -q` passed 148 tests; `py_compile` passed for the modified modules and tests. Recovered the affected project with audio, subtitles and watermark; ffprobe and volumedetect verified the delivery; a frame at 2 s shows the burned subtitles and watermark. Human audiovisual review remains required. Pre-change backup: `backend_backup_narration_timing_20261209`.
+
+# Production and Studio timing UI - 2026-12-09
+
+- [x] Redesign Producción with active/completed counters, richer job cards, work summary, generation-time bars per scene and a clearer event timeline.
+- [x] Redesign Estudio with project meta chips, per-scene timing badges, a generation-time strip, preview metadata and a project summary card.
+- [x] Persist `completed_at` and `generation_seconds` for new Colombia scenes; keep Timo `duration_minutes` and derive marked estimates for older projects.
+- Evidence: `npm.cmd run build` passed outside the sandbox; focused frontend tests passed 3 tests; backend timing and historical pipeline tests passed 12 tests; `py_compile` passed. Full frontend run passed 32 tests with 2 pre-existing unrelated `publications.spec.ts` provider failures. Full local suite was blocked by an active GPU lock from another recovery job. Browser visual acceptance remains pending.
+
+# Petrol teal theme - 2026-12-09
+
+- [x] Update the existing root theme tokens to the dark petrol teal/electric cyan palette and recolor global styles without changing layout, spacing, typography, icons, routes or behavior.
+- [x] Recolor inline component styles, SVG wave stops, progress fills, focus outlines and existing glow effects; keep warning/error semantics and add semantic success tokens.
+- [x] Preserve responsive rules and interactive states; introduce no dependencies or new decorative elements.
+- Evidence: `postcss.parse()` validated `frontend/src/styles.css` (`CSS parse OK`, 33,672 bytes); TypeScript `transpileModule` syntax checks found no diagnostics in the recolored files. The remaining 21 diagnostics are pre-existing invalid em-dash characters in `info.ts`, `production.ts` and `studio.ts`, which were not touched. `npm.cmd run build` remains blocked by the sandbox read denial for `C:\Users\smate` and those pre-existing errors, so build/test success is not claimed. Pre-change backup: `frontend_backup_theme_20261209`.
+- [ ] Browser visual acceptance and full build/test validation remain pending until the sandbox read denial and pre-existing TypeScript/template errors are resolved.
+- Validation: `ng test --watch=false` also failed before executing tests due to the sandbox read denial and the pre-existing errors.
+- [x] Add futuristic motion: ambient drift, navigation/online pulses, card and media hover elevation, input focus glow, button sheen, wave, progress and chart animations; keep motion disabled for reduced-motion users.
+- Evidence: `postcss.parse()` on `frontend/src/styles.css` passed after the motion pass. No additional build or unit-test runs were performed per user request.
+
+# Colombia visual authenticity prompts - 2026-12-09
+
+- [x] Add `colombia_prompt_config.json` with editable guidance for region, people and faces, wardrobe and textiles, architecture and objects, daily life and ambience, symbols and continuity.
+- [x] Apply the guidance to both the Colombia creative plan and cinematic prompt stages, while preserving topic, period, research uncertainty and existing channel overrides.
+- [x] Require flags, coats of arms, logos, maps, lettering and the word Colombia only when the specific scene explicitly needs them.
+- [x] Add editable regional guides for Andean, Caribbean, Pacific, Eastern plains, Amazon and insular settings, selected from the topic and plan context.
+- [x] Audit newly generated Colombia prompts for concrete detail, place, period, materials and conditional clothing before saving or submission; a failed audit blocks generation and records `creative/prompt_audit.json` on success.
+- Evidence: `.venv-lora\Scripts\python.exe -m unittest tests.test_colombia_creative tests.test_dynamic_topic_pipeline.DynamicTopicPipelineTests.test_colombia_planner_preserves_specialized_prompt_and_uses_model_snapshot -q` passed 4 tests. No provider call, paid request, media generation or source-media change was made. Pre-change backup: `backend_backup_colombia_style_20261209`.
+- [ ] Generated-video regional accuracy and audiovisual quality still require human review; the structural audit does not prove historical truth.
+
+# Futuristic motion refinements - 2026-12-09
+
+- [x] Make the scene-progress donut more visibly animated with a pulsing arc glow, breathing halo and brighter cyan sweep.
+- [x] Animate `Interrumpido`/error production chips only when the production is one of the two most recent across active jobs and recent projects; keep semantic amber warning colors.
+- [x] Add a constant, low-contrast petrol-teal background field (drifting grid and aurora) behind all screens, disabled under reduced motion.
+- Evidence: `postcss.parse()` passed (`CSS parse OK`) and `git diff --check` was clean. No build or unit-test run was performed for this visual pass per user request. Pre-change backup: `frontend_backup_motion_20261209`.
+
+# Motion visibility fixes - 2026-12-09
+
+- [x] Restrict donut reveal, glow, halo and sweep animations to productions below 100% scene completion.
+- [x] Move the animated background field onto `.app-shell` itself and increase its subtle contrast so the petrol grid and auroras are visible on every screen.
+- [x] Apply the interrupted/error chip pulse to the two newest active jobs and the two newest recent projects, strengthening the amber background, border and glow animation.
+- [x] Animate `running`/`generating` scene chips with a flowing cyan fill sized by the production scene percentage.
+- Evidence: `postcss.parse()` passed (`CSS parse OK`) and TypeScript syntax validation of `home.ts` passed. No build or unit-test run was performed per user request. Pre-change backup: `frontend_backup_motion2_20261209`.
+
+# Home copy and scene-progress cleanup - 2026-12-09
+
+- [x] Remove `Crea videos incre?bles con Inteligencia Artificial`, `De la idea al video final, en un solo lugar.` and `Completa los datos para comenzar.` from the home screen.
+- [x] Keep `Crea tu video` as the create-panel heading and increase it to 30px.
+- [x] Change the active scene chip to the completed-scene semantic colors with a solid progress fill, removing the animated gradient.
+- Evidence: `postcss.parse()` passed (`CSS parse OK`) and TypeScript syntax validation of `home.ts` passed. No build or unit-test run was performed per user request. Pre-change backup: `frontend_backup_motion3_20261209`.
