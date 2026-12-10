@@ -1,3 +1,34 @@
+# Tailscale access - 2026-12-09
+
+- [x] Add a Tailscale-only launcher that keeps the local launcher unchanged, binds the gateway to the `100.64.0.0/10` interface, accepts explicit IP/MagicDNS origins and hosts, and starts Angular on the Tailscale address.
+- [x] Preserve the loopback backend, job WebSockets, media proxying, local CORS/MagicDNS dev-server configuration and the existing LAN gateway defaults.
+- Evidence: `.venv-lora\Scripts\python.exe -m unittest backend.tests.test_lan_gateway -q` passed 3 tests; full backend discovery ran 282 tests with only the 2 known sandbox DPAPI errors, and `test_telegram_integration` passed 3 outside the sandbox. `npm.cmd run build` passed; `npm.cmd run test` passed 42 tests. Real smoke test verified Angular `200`, MagicDNS Host `200`, authorized `/api/projects` with CORS, foreign origin/host `403`, and a job WebSocket snapshot on `100.93.240.27`. No inference, paid request or media change was made. Backups: `backend_backup_tailscale_20261209` and `frontend_backup_tailscale_20261209`.
+
+# Publication account linking and per-platform metadata - 2026-12-09
+
+- [x] Allow an existing publication to be linked to a connected destination account after preparation, including historical exports that predate social account connection, without regenerating the video.
+- [x] Validate platform ownership, connection state and required permissions; update channel and publication revisions transactionally; invalidate prior authorization and automatic consent; recompute the schedule recommendation.
+- [x] Expose `GET /api/publishing/accounts` and `PUT /api/publishing/publications/{id}/account`, and add the Spanish **Cuenta de destino** selector with disabled reasons to **Publicaciones**.
+- [x] Make all enabled platforms preparable without an account while keeping execution blocked until a destination is linked and authorized.
+- [x] Generate platform-specific suggested title, description and hashtags during the publishing analysis, for both new productions and historical exports, with a complete deterministic fallback.
+- [x] Move Telegram ready-notification queueing outside the delivery write transaction to avoid the SQLite busy timeout.
+- Evidence: focused publication suite passed 57 tests; `test_publication_center` passed 16; `test_project_versions` and `test_project_deletion` passed 6; Angular tests passed 42 and the production build succeeded. External APIs were mocked and no content was published.
+
+# Video versions - 2026-12-09
+
+- [x] Add `POST /api/projects/version` with full-flow and selected-scene modes, strict scene validation, active-source protection and Spanish errors.
+- [x] Copy scene-version projects without modifying the source, preserve previous clips/finals/manifests/narration caches and reset only selected scene checkpoints.
+- [x] Add a `version` worker path that resumes the copied T2V project, regenerates selected scenes, assembles the new final, verifies the delivery and preserves publication-preparation events.
+- [x] Add the Angular **Nueva versión** panel in Estudio with full/scene modes, completed-scene selection, disabled explanations and Spanish status messages.
+- Evidence: `.venv-lora\Scripts\python.exe -m unittest backend.tests.test_project_versions -q` passed 4 tests. Targeted Angular tests `npm.cmd run test -- --include=src/app/core/api.spec.ts --include=src/app/features/studio.spec.ts` passed 6 tests outside the sandbox. No inference, paid request, source media change or browser acceptance was performed. Backups: `backend_backup_project_versions_20261209` and `frontend_backup_project_versions_20261209`.
+
+# Library project deletion - 2026-12-09
+
+- [x] Add `POST /api/projects/delete` with strict channel/project validation, active-job protection, per-item results and moves to the Windows Recycle Bin instead of `proyectos/.trash/`.
+- [x] Preserve project media, artifacts, jobs and financial/audit trails; the Windows Recycle Bin allows manual restoration.
+- [x] Add per-card selection, select-all, single and batch deletion, Spanish confirmation, partial-failure reporting and refresh in the Angular Biblioteca.
+- Evidence: `.venv-lora\Scripts\python.exe -m unittest backend.tests.test_project_deletion -q` passed 2 tests. Targeted TypeScript checking and Angular template parsing passed for the modified components. `npm.cmd run build` remains blocked by an unrelated pre-existing duplicate `accountOptions` identifier in `publications.ts`; no browser tests were run. Backups: `backend_backup_library_delete_20261209` and `frontend_backup_library_delete_20261209`.
+
 # Publication center, authorization and Telegram - 2026-12-09
 
 - [x] Add `backend/publication_center.py` for completed-export discovery, idempotent preparation, per-platform immutable authorization snapshots, filtering, publish-now, schedule, cancel, recoverable retry, guarded TikTok draft start and media inspection before remote writes.
@@ -297,3 +328,18 @@ Chart axis unit now occupies its own line inside the chart container, avoiding o
 - [x] Keep `Crea tu video` as the create-panel heading and increase it to 30px.
 - [x] Change the active scene chip to the completed-scene semantic colors with a solid progress fill, removing the animated gradient.
 - Evidence: `postcss.parse()` passed (`CSS parse OK`) and TypeScript syntax validation of `home.ts` passed. No build or unit-test run was performed per user request. Pre-change backup: `frontend_backup_motion3_20261209`.
+
+# Motion pass: queue donut, scene border and Production page - 2026-12-09
+
+- [x] Increase background motion speed and keep the animated aurora behind page content.
+- [x] Add a pulsing success border to the active scene chip in home while preserving the solid progress fill.
+- [x] Show a 0% waiting donut with a rotating dashed ring and `en espera` copy for queued jobs in home.
+- [x] Add Production page animations: staggered job rows, active-job glow, state pulses, event pings, generation-row hover and incident-panel glow.
+- Evidence: `postcss.parse()` passed (`CSS parse OK`) and TypeScript syntax validation passed for `home.ts` and `production.ts`. No browser screenshots, browser tests, build or unit-test run was performed per user request. Pre-change backup: `frontend_backup_motion5_20261209`.
+
+# Background tone and queue-donut cleanup - 2026-12-09
+
+- [x] Increase background animation speed to 9s/8s.
+- [x] Darken the background aurora, grid and glow opacity.
+- [x] Remove the dashed circle and its animation from the queued-job donut.
+- Evidence: `postcss.parse()` passed (`CSS parse OK`) and TypeScript syntax validation passed for `home.ts` and `production.ts`. No browser screenshots, browser tests, build or unit-test run was performed per user request. Pre-change backup: `frontend_backup_motion6_20261209`.

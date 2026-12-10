@@ -12,7 +12,7 @@ from backend.persistence import connect
 
 def capture_candidate(job, artifact):
     """A candidate is evidence of a returned delivery, never authorization to publish."""
-    if job['kind'] != 'new_video' or artifact is None:
+    if job['kind'] not in ('new_video', 'version') or artifact is None:
         return
     project = project_path(job['channel'], job['project'])
     resolved = Path(artifact).resolve(strict=True)
@@ -81,10 +81,10 @@ def complete(job, verified=None):
         db.execute('INSERT INTO events(job_id,type,data,created_at) VALUES(?,?,?,?)',
                    (job['id'], 'state', json.dumps({'state': 'completed', 'error': None}), stamp))
         notifications.add_job_completion(db, job, verified=verified)
-        if job['kind'] == 'new_video' and verified:
+        if job['kind'] in ('new_video', 'version') and verified:
             db.execute('INSERT OR IGNORE INTO production_delivery_outbox(job_id,channel,project,artifact_path,artifact_hash,created_at) VALUES(?,?,?,?,?,?)',
                        (job['id'], job['channel'], job['project'], verified[0], verified[1], stamp))
-        elif job['kind'] == 'new_video':
+        elif job['kind'] in ('new_video', 'version'):
             db.execute('INSERT INTO events(job_id,type,data,created_at) VALUES(?,?,?,?)',
                        (job['id'], 'publication_preparation_unavailable', '{}', stamp))
     return True

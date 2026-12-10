@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "start": "ng serve --host 127.0.0.1 --port 4200",
+    "start:tailscale": "ng serve",
     "build": "ng build",
     "test": "ng test --watch=false"
   },

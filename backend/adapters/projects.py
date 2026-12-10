@@ -98,7 +98,11 @@ def details(channel, project):
             'scenes': enriched,
             'total_generation_seconds': round(sum(timings), 3) if timings else None,
             'timed_scene_count': len(timings),
-            'generation_time_estimated': any(s.get('generation_time_estimated') for s in enriched)}
+            'generation_time_estimated': any(s.get('generation_time_estimated') for s in enriched),
+            'version': metadata.get('version', 1),
+            'version_mode': metadata.get('version_mode'),
+            'source_project': metadata.get('source_project'),
+            'partial_version_available': metadata.get('pipeline') in ('historical_t2v_v1', 'reference_i2v_v1')}
 
 def artifacts(channel, project):
     path = project_path(channel, project)

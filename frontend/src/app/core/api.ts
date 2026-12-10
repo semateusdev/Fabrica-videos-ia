@@ -6,6 +6,7 @@ import { Artifact, Channel, ChannelDraft, ChannelModelOption, ChannelTemplate, D
 
 export interface RecoveryAudioSummary { status?:string; scene_id?:number; duration?:number; available?:number; speed?:number; mode?:string; }
 export interface RecoverySummary { audio?:RecoveryAudioSummary; delivery_manifest?:string; research_report?:string; recovery_backups?:number; }
+export interface ProjectDeletionResult { deleted:{channel:string;project:string}[]; failed:{channel:string;project:string;reason:string}[]; }
 export type ChannelAssetKind = 'covers'|'references'|'watermarks'|'sounds';
 export type YouTubeAuthorizationMode = 'read'|'publish'|'manage';
 export interface TelegramStatus { configured:boolean; recipient_verified:boolean; bot_id?:string; bot_name?:string; username?:string; recipient_name?:string|null; }
@@ -33,6 +34,8 @@ export interface FacebookApproval {account_id:string;artifact_hash:string;metada
 export interface TikTokAttempt {id:string;publication_id:string;account_id:string;artifact_hash:string;metadata_revision:number;configuration_revision:number;total_bytes:number;chunk_size:number;total_chunks:number;offset:number;publish_id:string|null;state:string;fail_reason:string|null;created_at:string;updated_at:string;}
 export interface Publication { id:string; channel_id:string; project_id:string; platform:PublicationPlatform|string; account_id:string|null; artifact_hash:string; configuration_revision:number; publication_revision:number; state:string; created_at:string; updated_at:string; metadata:{title:string;description:string;hashtags:string[]}|null; metadata_revision:number; recommended_at:string|null; recommendation_timezone:string|null; rationale:string|null; media_report?:MediaReport|null; analysis_state?:string; metadata_source?:string; published_at?:string|null; public_url?:string|null; remote_id?:string|null; remote_scheduled_at?:string|null; local_scheduled_at?:string|null; local_schedule_state?:string|null; manual_reminder_at?:string|null; authorization_source?:string|null; authorized_at?:string|null; blocked_reason?:string|null; last_error?:string|null; destination_name?:string|null; authorized?:boolean; state_label?:string; platform_label?:string; available_actions?:string[]; }
 export interface PublicationDestination {platform:PublicationPlatform;label:string;ready:boolean;enabled:boolean;preparable:boolean;account_id:string|null;reason:string|null;}
+export interface PublicationAccount {account_id:string;name:string;usable:boolean;reason?:string|null;environment?:'sandbox'|'production';upload_ready?:boolean;}
+export type PublicationAccounts = Record<PublicationPlatform,{items:PublicationAccount[];channel_account_id?:string|null}>;
 export type PublicationDestinations = Record<PublicationPlatform,PublicationDestination>;
 export interface PublicationExport {channel_id:string;project_id:string;title:string;artifact_path:string;updated:number;created_at:string|null;destinations?:PublicationDestinations;}
 export interface PublicationEvent {type:'snapshot'|'publication_state';id:number;publication_id?:string;state?:string;}
@@ -75,6 +78,8 @@ export class Api {
   }
   publicationExports(channel?:string) { return this.http.get<PublicationExport[]>(`${this.base}/publishing/exports`,{params:channel?{channel}:{}}); }
   channelDestinations(channel:string) { return this.http.get<PublicationDestinations>(`${this.base}/publishing/channels/${encodeURIComponent(channel)}/destinations`); }
+  publishingAccounts(channel?:string) { return this.http.get<PublicationAccounts>(`${this.base}/publishing/accounts`,{params:channel?{channel}:{}}); }
+  assignPublicationAccount(id:string,account_id:string) { return this.http.put<Publication>(`${this.base}/publishing/publications/${encodeURIComponent(id)}/account`,{account_id,confirmed:true}); }
   preparePublications(body:{channel_id:string;project_id:string;platforms:PublicationPlatform[];title?:string}) { return this.http.post<Publication[]>(`${this.base}/publishing/publications/prepare`,body); }
   authorizePublication(id:string,body:{confirmed:boolean;visibility?:'public'|'unlisted'|'private'|null;schedule_intent?:'now'|'auth'|'postpone'|'custom'|null}) { return this.http.post<Publication>(`${this.base}/publishing/publications/${encodeURIComponent(id)}/authorize`,body); }
   publishPublicationNow(id:string) { return this.http.post<{attempt:string;state?:string}>(`${this.base}/publishing/publications/${encodeURIComponent(id)}/publish-now`,{confirmed:true}); }
@@ -148,6 +153,10 @@ export class Api {
   duplicateChannel(id:string, newId:string, name:string) { return this.http.post<Channel>(`${this.base}/channels/${encodeURIComponent(id)}/duplicate`, {id:newId,name}); }
   archiveChannel(id:string, revision:number, archive:boolean) { return this.http.post<Channel>(`${this.base}/channels/${encodeURIComponent(id)}/${archive?'archive':'restore'}`, {revision}); }
   projects() { return this.http.get<Project[]>(`${this.base}/projects`); }
+  deleteProjects(projects:{channel:string;project:string}[]) { return this.http.post<ProjectDeletionResult>(`${this.base}/projects/delete`, {projects}); }
+  createVersion(channel:string, project:string, mode:'full'|'scenes', scenes:number[]) {
+    return this.http.post<Job>(`${this.base}/projects/version`, {channel,project,mode,scenes:mode==='scenes'?scenes:[]});
+  }
   details(channel:string, project:string) { return this.http.get<Details>(`${this.base}/projects/${encodeURIComponent(channel)}/${encodeURIComponent(project)}`); }
   artifacts(channel:string, project:string) { return this.http.get<Artifact[]>(`${this.base}/projects/${encodeURIComponent(channel)}/${encodeURIComponent(project)}/artifacts`); }
   media(channel:string, project:string, path:string) { return `${this.base}/projects/${encodeURIComponent(channel)}/${encodeURIComponent(project)}/media/${path.split('/').map(encodeURIComponent).join('/')}`; }

@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 import requests
@@ -66,6 +67,44 @@ class PublishingAgentTest(unittest.TestCase):
         with persistence.connect() as db:
             row=db.execute('SELECT account_id,configuration_revision FROM publications WHERE id=?',(item['id'],)).fetchone()
         self.assertIsNone(row['account_id']);self.assertEqual(row['configuration_revision'],1)
+
+    def test_historical_project_without_job_gets_platform_title_description_and_tags(self):
+        from backend import publication_center
+        from backend import channel_registry
+        channel_registry.create(channel_registry.ChannelCreate(id='legacy', name='Colombia de antaño',
+            description='Historia y cultura de Colombia.', theme='Historia'))
+        settings=publishing.PublishingSettings(enabled=True)
+        settings.platforms['youtube'].enabled=True
+        settings.platforms['facebook'].enabled=True
+        settings.platforms['tiktok'].enabled=True
+        publishing.save_settings('legacy',settings,0)
+        from backend.config import PROJECTS
+        projects=PROJECTS.resolve() if PROJECTS.is_absolute() else Path.cwd()/PROJECTS
+        root=projects/'legacy'/'old';root.mkdir(parents=True)
+        (root/'proyecto.json').write_text('{"name":"La plaza de mercado","status":"completed"}',encoding='utf-8')
+        (root/'historia.txt').write_text('La plaza reunia a campesinos y comerciantes cada domingo.',encoding='utf-8')
+        (root/'escenas.json').write_text('{"scenes":[{"id":1,"action":"Una plaza colonial al amanecer"}]}',encoding='utf-8')
+        (root/'final').mkdir();(root/'final'/'video.mp4').write_bytes(b'x')
+        created=publication_center.prepare('legacy','old',['youtube','facebook','tiktok'])
+        self.assertEqual(len({item['id'] for item in created}),3)
+        proposal={'title':'La plaza de mercado','description':'','hashtags':[]}
+        outputs=[]
+        def propose(context):
+            outputs.append(context)
+            return publishing_agent.deterministic_proposal(context['platform'],context['topic'],context['channel'],context['story'])
+        with patch.object(publishing_agent,'_local_proposal',side_effect=propose):
+            for _ in range(3): self.assertTrue(publishing_agent.process_one())
+        with persistence.connect() as db:
+            rows=db.execute('SELECT platform,metadata,analysis_state FROM publications ORDER BY platform').fetchall()
+        self.assertEqual({row['analysis_state'] for row in rows},{'done'})
+        for row in rows:
+            metadata=json.loads(row['metadata'])
+            self.assertTrue(metadata['title'])
+            self.assertTrue(metadata['description'].strip())
+            self.assertTrue(metadata['hashtags'])
+        self.assertTrue(all(context['channel']['name']=='Colombia de antaño' for context in outputs))
+        self.assertTrue(all(context['story'] for context in outputs))
+        self.addCleanup(lambda: __import__('shutil').rmtree(root.parent))
 
     def test_user_edit_during_analysis_wins(self):
         item=self.prepare();client=TestClient(app)

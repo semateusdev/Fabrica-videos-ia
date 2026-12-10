@@ -192,7 +192,7 @@ class Manager:
                     for item in artifacts(job['channel'], job['project']): emit(job_id, 'artifact', item)
                     from backend.delivery_events import complete, verify_candidate
                     verified = None
-                    if job['kind'] == 'new_video':
+                    if job['kind'] in ('new_video', 'version'):
                         try: verified = verify_candidate(job)
                         except Exception: pass  # Missing or unverifiable delivery never triggers preparation.
                     if not complete(job, verified) and get(job_id)['state'] == 'cancellation_requested':

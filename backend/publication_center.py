@@ -118,8 +118,10 @@ def destinations(channel):
                         reason = 'La cuenta de TikTok no tiene el permiso video.upload; se prepara para exportacion manual.'
                 else:
                     reason = 'Sin cuenta de TikTok: la publicacion se prepara para exportacion manual.'
-            # TikTok can always be prepared for manual export when enabled.
-            preparable = enabled and (ready or platform == 'tiktok')
+            # Any enabled platform can be prepared from a historical export. The
+            # destination account may be linked later; execution still requires
+            # a connected account and a renewed authorization.
+            preparable = enabled
             result[platform] = {'platform': platform, 'label': _display(platform), 'ready': ready,
                                 'enabled': enabled, 'preparable': preparable,
                                 'account_id': account_id, 'reason': reason}
@@ -238,8 +240,7 @@ def prepare(channel, project, platforms, *, metadata=None, requested_by='user'):
         options = settings_model.platforms[platform]
         if not options.enabled:
             raise PublicationError(f'Activa la plataforma {_display(platform)} en la configuracion del canal')
-        if platform in ('youtube', 'facebook') and not options.account_id:
-            raise PublicationError(f'Conecta y selecciona una cuenta de {_display(platform)}')
+
     export = _final_export(channel, project)
     if not export:
         raise PublicationError('No hay una exportacion final verificable')
@@ -306,6 +307,155 @@ def prepare(channel, project, platforms, *, metadata=None, requested_by='user'):
                     manual_reminders.add_initial(db, publication_id, slot)
             created.append(_view(db, publication_id))
     return created
+
+
+def _connected_accounts(db, platform):
+    """Return only currently connected, publication-capable destinations."""
+    if platform == "youtube":
+        from backend import youtube_auth
+        rows = db.execute("SELECT channel_id,channel_name,scopes,state FROM youtube_accounts ORDER BY channel_name,channel_id").fetchall()
+        return [{"account_id": row["channel_id"], "name": row["channel_name"],
+                 "usable": row["state"] == "connected" and youtube_auth.UPLOAD_SCOPE in json.loads(row["scopes"] or "[]"),
+                 "reason": None if row["state"] == "connected" and youtube_auth.UPLOAD_SCOPE in json.loads(row["scopes"] or "[]")
+                           else ("La cuenta no esta conectada." if row["state"] != "connected" else "La cuenta no tiene permiso de carga.")}
+                for row in rows]
+    if platform == "facebook":
+        rows = db.execute("SELECT page_id,page_name,state,publishing_ready FROM facebook_pages ORDER BY page_name,page_id").fetchall()
+        return [{"account_id": row["page_id"], "name": row["page_name"],
+                 "usable": row["state"] == "connected" and bool(row["publishing_ready"]),
+                 "reason": None if row["state"] == "connected" and row["publishing_ready"] else "La pagina no tiene permiso para publicar Reels."}
+                for row in rows]
+    if platform == "tiktok":
+        from backend import tiktok_auth
+        rows = db.execute("SELECT open_id,display_name,environment,scopes,state FROM tiktok_accounts ORDER BY display_name,open_id").fetchall()
+        prepared = []
+        for row in rows:
+            granted = tiktok_auth.UPLOAD_SCOPE in json.loads(row["scopes"] or "[]")
+            usable = row["state"] == "connected" and granted
+            prepared.append({"account_id": row["open_id"], "name": row["display_name"],
+                "environment": row["environment"], "upload_ready": usable, "usable": usable,
+                "reason": None if usable else ("La cuenta no esta conectada." if row["state"] != "connected"
+                          else "La cuenta no tiene el permiso video.upload; se prepara para exportacion manual.")})
+        return prepared
+    return []
+
+
+def accounts(channel=None, platform=None):
+    """List connected destinations that can be linked to a publication."""
+    if platform is not None and platform not in PLATFORMS:
+        raise PublicationError("Plataforma no soportada")
+    initialize()
+    # Account tables may not exist yet if the user never opened that integration.
+    from backend import facebook_auth, tiktok_auth, youtube_auth
+    for module in (youtube_auth, facebook_auth, tiktok_auth):
+        module.initialize()
+    names = (PLATFORMS if not platform else (platform,))
+    with connect() as db:
+        result = {name: {"items": _connected_accounts(db, name), "channel_account_id": None} for name in names}
+    if channel:
+        settings = publishing.settings_for(channel)
+        for name in names:
+            result[name]["channel_account_id"] = settings["platforms"][name].get("account_id")
+    return result
+
+
+def set_account(publication_id, account_id, *, confirmed):
+    """Link a publication to a connected destination without duplicating it.
+
+    The channel destination and publication revision change together so the
+    platform adapters, which require the publication account to equal the
+    channel destination, can execute after a renewed authorization.
+    """
+    if confirmed is not True:
+        raise PublicationError("Se requiere confirmacion explicita")
+    if not isinstance(account_id, str) or not account_id.strip():
+        raise PublicationError("Selecciona una cuenta")
+    initialize()
+    with connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT * FROM publications WHERE id=?", (publication_id,)).fetchone()
+        if not row:
+            raise PublicationError("Publicacion no encontrada")
+        if row["state"] not in ("pending_analysis", "preparing", "awaiting_authorization", "awaiting_user_approval",
+                                "manual_action_required", "failed"):
+            raise PublicationError("La cuenta no se cambia en el estado actual de la publicacion")
+        keys = row.keys()
+        if row["state"] == "failed" and "remote_id" in keys and row["remote_id"]:
+            raise PublicationError("Revisa o reconcilia el fallo remoto antes de cambiar el destino")
+        candidates = _connected_accounts(db, row["platform"])
+        target = next((item for item in candidates if item["account_id"] == account_id), None)
+        if not target:
+            raise PublicationError("La cuenta no pertenece a la plataforma de esta publicacion")
+        if not target["usable"] or (row["platform"] == "tiktok" and not target.get("upload_ready")):
+            raise PublicationError(target.get("reason") or "La cuenta no esta disponible para publicar")
+        settings_row = db.execute("SELECT revision,settings FROM publishing_settings WHERE channel_id=?",
+                                  (row["channel_id"],)).fetchone()
+        if not settings_row:
+            raise PublicationError("Configura la publicacion del canal antes de asignar la cuenta")
+        current = {"revision": settings_row["revision"], **json.loads(settings_row["settings"])}
+        model = publishing.PublishingSettings.model_validate({k: v for k, v in current.items() if k != "revision"})
+        if not model.enabled or not model.platforms[row["platform"]].enabled:
+            raise PublicationError("Habilita la plataforma en la configuracion del canal antes de asignar la cuenta")
+        model.platforms[row["platform"]].account_id = account_id
+        stamp = now()
+        # A new destination invalidates any automatic channel consent.
+        db.execute("DELETE FROM youtube_auto_authorizations WHERE channel_id=?", (row["channel_id"],))
+        db.execute("DELETE FROM facebook_auto_authorizations WHERE channel_id=?", (row["channel_id"],))
+        revision = current["revision"] + 1
+        db.execute("INSERT INTO publishing_settings VALUES(?,?,?,?) ON CONFLICT(channel_id) DO UPDATE SET revision=excluded.revision,settings=excluded.settings,updated_at=excluded.updated_at",
+                   (row["channel_id"], revision, model.model_dump_json(), stamp))
+        db.execute("""UPDATE publications SET account_id=?,destination_name=?,configuration_revision=?,
+            publication_revision=publication_revision+1,authorized_at=NULL,authorization_source='account_change',
+            state=?,updated_at=? WHERE id=?""", (account_id, target["name"], revision,
+                 "manual_action_required" if row["platform"] == "tiktok" else "awaiting_authorization", stamp, publication_id))
+        notifications.add_publication_event(db, publication_id, "account_assigned",
+                                            "La cuenta de destino cambio. Autoriza de nuevo el texto y el horario.",
+                                            f"account-assigned:{publication_id}:{account_id}:{revision}")
+    resuggest(publication_id)
+    return _publication(publication_id)
+
+
+def scheduling_recommendation(channel, platform, account_id=None, *, exclude_publication=None):
+    """Return the recommended slot and honest rationale for a destination."""
+    initialize()
+    current = publishing.settings_for(channel)
+    model = publishing.PublishingSettings.model_validate({k: v for k, v in current.items() if k != "revision"})
+    with connect() as db:
+        if account_id:
+            rows = db.execute("""SELECT recommended_at FROM publications WHERE channel_id=? AND platform=?
+                AND recommended_at IS NOT NULL AND state!='cancelled' AND id!=? AND account_id=?""",
+                (channel, platform, exclude_publication or "", account_id)).fetchall()
+        else:
+            rows = db.execute("""SELECT recommended_at FROM publications WHERE channel_id=? AND platform=?
+                AND recommended_at IS NOT NULL AND state!='cancelled' AND id!=? AND account_id IS NULL""",
+                (channel, platform, exclude_publication or "")).fetchall()
+    occupied = []
+    for row in rows:
+        try:
+            value = datetime.fromisoformat(row["recommended_at"])
+            if value.utcoffset() is not None:
+                occupied.append(value)
+        except (TypeError, ValueError):
+            continue
+    slot = publishing.choose_time(model, datetime.now(timezone.utc), occupied)
+    rationale = ("Recomendacion basada en las ventanas horarias configuradas; no hay evidencia historica de audiencia."
+                 if slot else "No hay una franja disponible en el horizonte configurado.")
+    return {"recommended_at": slot.isoformat() if slot else None,
+            "recommendation_timezone": model.timezone, "rationale": rationale}
+
+
+def resuggest(publication_id):
+    """Recompute the deterministic recommendation after a destination change."""
+    initialize()
+    with connect() as db:
+        row = db.execute("SELECT channel_id,platform,account_id FROM publications WHERE id=?", (publication_id,)).fetchone()
+    if not row:
+        raise PublicationError("Publicacion no encontrada")
+    result = scheduling_recommendation(row["channel_id"], row["platform"], row["account_id"], exclude_publication=publication_id)
+    with connect() as db:
+        db.execute("UPDATE publications SET recommended_at=?,recommendation_timezone=?,rationale=?,updated_at=? WHERE id=?",
+                   (result["recommended_at"], result["recommendation_timezone"], result["rationale"], now(), publication_id))
+    return result
 
 
 def _project_title(channel, project):

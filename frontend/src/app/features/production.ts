@@ -26,7 +26,7 @@ import { IconComponent } from '../shared/icon';
     <section class="panel job-list">
       <div class="panel-title"><h2>Trabajos</h2><span>{{store.jobs().length}} en el historial</span></div>
       @for(j of store.jobs();track j.id){
-        <button class="job-row" [class.active]="selected()?.id===j.id" (click)="select(j)">
+        <button class="job-row" [class.active]="selected()?.id===j.id" [style.--job-index]="$index" (click)="select(j)">
           <span class="job-icon"><vf-icon name="film"/></span>
           <span class="job-main">
             <strong>{{j.project}}</strong>

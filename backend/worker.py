@@ -79,6 +79,22 @@ def main(job_id):
             cancelled = False
     if cancelled:
         emit(job_id, 'state', {'state': 'cancelled'}); return
+    if row['kind'] == 'version':
+        params = json.loads(row['parameters'] or '{}')
+        project = project_path(row['channel'], row['project'])
+        metadata = json.loads((project / 'proyecto.json').read_text(encoding='utf-8'))
+        if (metadata.get('version_mode') != 'scenes' or
+                metadata.get('source_project') != params.get('source_project')):
+            raise ValueError('Invalid scene version project')
+        from historical_topic_pipeline import resume_topic
+        resume_topic(project)
+        delivery = finish_colombia(job_id, row)
+        try:
+            from backend.delivery_events import capture_candidate
+            capture_candidate(row, delivery)
+        except Exception:
+            emit(job_id, 'publication_preparation_unavailable', {})
+        return
     if row['kind'] == 'new_video':
         params = json.loads(row['parameters'])
         snapshot = params.get('channel_snapshot')

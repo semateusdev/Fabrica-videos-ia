@@ -1,5 +1,5 @@
 {
   "name": "local-ai-video-factory",
   "private": true,
-  "scripts": {"start": "npm --prefix frontend run start"}
+  "scripts": {"start": "npm --prefix frontend run start", "start:tailscale": "npm --prefix frontend run start:tailscale"}
 }

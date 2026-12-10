@@ -1,4 +1,4 @@
-﻿# Ejecutar la fabrica desde PowerShell
+# Ejecutar la fabrica desde PowerShell
 
 Abre PowerShell en la carpeta del proyecto:
 
@@ -32,3 +32,19 @@ La historia debe estar en un archivo UTF-8. La validacion de imagenes usa el com
 ```
 
 Se mantienen las banderas anteriores (`--channel`, `--topic`, `--name`, `--story-file`, `--scenes`, `--duration`, `--resume`, `--validate-images` y `--no-validate-images`). El lanzador cambia al directorio del proyecto; las rutas relativas se interpretan desde allí. Los proyectos existentes no se sobrescriben al crear otro con el mismo nombre.
+
+## Acceso desde otro dispositivo por Tailscale
+
+El uso local normal no cambia: `.\start-local.ps1` mantiene el frontend en `http://127.0.0.1:4200` y el backend en `127.0.0.1:8765`. Para abrir la misma aplicación desde un equipo, teléfono o tableta conectado a tu tailnet:
+
+```powershell
+.\start-tailscale.ps1
+```
+
+El lanzador detecta la IPv4 de Tailscale (`100.64.0.0/10`), inicia un gateway limitado a esa interfaz y levanta Angular en un puerto libre desde 4201. Mantiene el backend en loopback y no publica la aplicación en la red local. Si la detección automática falla, indica los datos explícitamente:
+
+```powershell
+.\start-tailscale.ps1 -TailscaleIp 100.x.y.z -TailscaleName equipo.tailnet.ts.net -FrontendPort 4201
+```
+
+Abre en el otro dispositivo la URL `Tailscale` o `MagicDNS` que imprime la consola. El gateway acepta solo ese host, la IP y el origen del frontend; el backend sigue rechazando clientes remotos directos. No añade autenticación propia ni TLS: el acceso queda limitado por la pertenencia al tailnet y sus ACL de Tailscale. No uses esta ruta para exponer la aplicación a Internet.

@@ -344,11 +344,13 @@ def process_delivery():
                     if platform=='facebook' and options.effective_mode()=='AUTOMATIC' and options.account_id:
                         facebook_automatic.enqueue(db,publication_id,delivery['channel'],revision,options.account_id,delivery['job_id'])
         db.execute("UPDATE production_delivery_outbox SET state='processed' WHERE job_id=?", (delivery['job_id'],))
-        try:
-            from backend import telegram_publication
-            telegram_publication.queue_ready(delivery['channel'], delivery['project'])
-        except Exception:
-            pass
+    # Queue outside the write transaction: initializing Telegram tables here
+    # would wait for the still-open BEGIN IMMEDIATE lock.
+    try:
+        from backend import telegram_publication
+        telegram_publication.queue_ready(delivery['channel'], delivery['project'])
+    except Exception:
+        pass
     return True
 
 

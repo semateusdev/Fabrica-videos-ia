@@ -17,4 +17,11 @@ describe('local API client', () => {
     const request=http.expectOne('http://127.0.0.1:8765/api/jobs/postproduction');
     expect(request.request.method).toBe('POST'); expect(request.request.body).toEqual(body); request.flush({id:'job'});
   });
+  it('creates a selected-scene version with the real contract', () => {
+    api.createVersion('colombia_antano','capitulo', 'scenes', [2,4]).subscribe();
+    const request=http.expectOne('http://127.0.0.1:8765/api/projects/version');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({channel:'colombia_antano',project:'capitulo',mode:'scenes',scenes:[2,4]});
+    request.flush({id:'job'});
+  });
 });

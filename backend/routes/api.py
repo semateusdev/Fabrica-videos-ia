@@ -9,18 +9,30 @@ from backend.adapters.projects import CHANNELS, PROJECTS, project_path, media_pa
 from backend.config import ROOT
 from backend.events import after
 from backend.persistence import connect
+from backend.recycle_bin import send_to_recycle_bin
 from backend.schemas import (ProductionRequest, PostproductionRequest, NewProductionRequest, ChannelCreate, ChannelDraft,
                              ChannelUpdate, ChannelRevision, ChannelDuplicate, ChannelView, ChannelRevisionView,
-                             ChannelTemplateView, StrategyCapability, ChannelModelsView, ChannelAssetPage)
+                             ChannelTemplateView, StrategyCapability, ChannelModelsView, ChannelAssetPage,
+                             ProjectVersionRequest)
 from backend import channel_registry
 from backend import channel_assets
 from backend import recovery as scene_recovery
+from backend import project_versions
 from pydantic import BaseModel, ConfigDict, Field
 
 class SceneRetryConfirmation(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     scene_id: int = Field(ge=1, le=1000)
     output_absent: bool
+
+class ProjectReference(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    channel: str = Field(pattern=r'^[a-z0-9]+(?:_[a-z0-9]+)*$', max_length=64)
+    project: str = Field(pattern=r'^[a-zA-Z0-9_-]+$', max_length=80)
+
+class ProjectDeletion(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    projects: list[ProjectReference] = Field(min_length=1, max_length=200)
 
 router = APIRouter(prefix='/api')
 
@@ -205,6 +217,69 @@ def projects():
                 result.append({'channel': channel, 'project': p.name, 'name': data.get('name', p.name), 'status': data.get('status'), 'thumbnail': images[0].relative_to(p).as_posix() if images else None, 'updated': (p / 'proyecto.json').stat().st_mtime})
             except (OSError, ValueError): continue
     return sorted(result, key=lambda p: p['updated'], reverse=True)
+
+@router.post('/projects/delete')
+def delete_projects(request: ProjectDeletion):
+    deleted = []
+    failed = []
+    root = PROJECTS.resolve()
+    for reference in request.projects:
+        item = {'channel': reference.channel, 'project': reference.project}
+        try:
+            path = project_path(reference.channel, reference.project)
+        except HTTPException:
+            failed.append({**item, 'reason': 'not_found'})
+            continue
+        if not path.is_relative_to(root):
+            failed.append({**item, 'reason': 'not_found'})
+            continue
+        try:
+            with connect() as db:
+                active = db.execute(
+                    "SELECT state,pid FROM jobs WHERE channel=? AND project=? AND state IN "
+                    "('queued','running','cancellation_requested','interrupted') "
+                    "ORDER BY created_at DESC LIMIT 1",
+                    (reference.channel, reference.project)
+                ).fetchone()
+        except sqlite3.Error:
+            failed.append({**item, 'reason': 'storage_error'})
+            continue
+        if active and (active['state'] != 'interrupted' or (active['pid'] and jobs.pid_alive(active['pid']))):
+            failed.append({**item, 'reason': 'active_job'})
+            continue
+        try:
+            send_to_recycle_bin(path)
+        except OSError:
+            failed.append({**item, 'reason': 'recycle_failed'})
+            continue
+        deleted.append(item)
+    return {'deleted': deleted, 'failed': failed}
+
+
+@router.post('/projects/version', status_code=202)
+def create_project_version(request: ProjectVersionRequest):
+    channel_registry.initialize()
+    try:
+        if request.mode == 'full':
+            plan = project_versions.full_version_plan(request.channel, request.project)
+            return jobs.create('new_video', request.channel, plan['project'],
+                               parameters={'text': plan['text'], 'scenes': plan['scenes'],
+                                           'duration': plan['duration']}, snapshot_channel=True)
+        prepared = project_versions.prepare_scene_version(request.channel, request.project, request.scenes)
+        try:
+            return jobs.create('version', request.channel, prepared['project'],
+                               parameters={'source_project': request.project,
+                                           'source_version': prepared['source_version'],
+                                           'scenes': prepared['scene_ids']})
+        except Exception:
+            project_versions.discard_prepared(prepared)
+            raise
+    except LookupError:
+        raise HTTPException(404, 'Channel not found') from None
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
+    except sqlite3.IntegrityError:
+        raise HTTPException(409, 'La nueva versión ya tiene un trabajo activo') from None
 
 @router.get('/projects/{channel}/{project}')
 def project_details(channel: str, project: str): return details(channel, project)

@@ -160,12 +160,84 @@ class PublicationCenterTests(unittest.TestCase):
         dest = publication_center.destinations('sample')
         self.assertTrue(dest['youtube']['ready'])
         self.assertFalse(dest['facebook']['ready'])
-        self.assertFalse(dest['facebook']['preparable'])
+        self.assertTrue(dest['facebook']['preparable'])
         self.assertTrue(dest['tiktok']['preparable'])
         self.assertIsNotNone(dest['facebook']['reason'])
         item = publication_center.completed_exports()[0]
         self.assertIn('destinations', item)
         self.assertTrue(item['destinations']['youtube']['ready'])
+
+    def test_publication_account_can_be_linked_later_and_invalidates_authorization(self):
+        make_channel()
+        self.connect_youtube()
+        from backend import youtube_auth
+        with persistence.connect() as db:
+            db.execute('INSERT OR REPLACE INTO youtube_accounts VALUES(?,?,?,?,?,?,?)', ('UC2', 'Canal dos', 1, b'encrypted',
+                       json.dumps([youtube_auth.READ_SCOPE, youtube_auth.UPLOAD_SCOPE]), 'connected', '2026-01-01'))
+        self.enable(youtube=publishing.PlatformSettings(enabled=True, mode='APPROVAL_REQUIRED'))
+        item = publication_center.prepare('sample', 'video', ['youtube'])[0]
+        self.assertIsNone(item['account_id'])
+        linked = publication_center.set_account(item['id'], 'UC1', confirmed=True)
+        self.assertEqual(linked['account_id'], 'UC1')
+        with persistence.connect() as db:
+            db.execute("UPDATE publications SET analysis_state='done' WHERE id=?", (item['id'],))
+        publication_center.authorize(item['id'], confirmed=True, visibility='public', source='test')
+        self.assertTrue(publication_center.verify_authorization(item['id']))
+        updated = publication_center.set_account(item['id'], 'UC2', confirmed=True)
+        self.assertEqual(updated['account_id'], 'UC2')
+        self.assertEqual(updated['destination_name'], 'Canal dos')
+        self.assertFalse(updated['authorized'])
+        self.assertFalse(publication_center.verify_authorization(item['id']))
+        self.assertEqual(publishing.settings_for('sample')['platforms']['youtube']['account_id'], 'UC2')
+
+    def test_account_listing_rejects_unknown_platform(self):
+        make_channel()
+        client = TestClient(app)
+        self.assertEqual(client.get('/api/publishing/accounts', params={'platform': 'myspace'}).status_code, 400)
+
+    def test_account_listing_marks_tiktok_without_upload_scope_unusable(self):
+        make_channel()
+        from backend import tiktok_auth
+        tiktok_auth.initialize()
+        with persistence.connect() as db:
+            db.execute("INSERT INTO tiktok_accounts(open_id,display_name,avatar_url,app_revision,access_token_cipher,refresh_token_cipher,access_expires_at,refresh_expires_at,scopes,state,verified_at,environment) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                       ('no-upload', 'TikTok manual', '', 1, None, b'encrypted', None, None, json.dumps(['user.info.basic']), 'connected', '2026-01-01', 'sandbox'))
+        items = TestClient(app).get('/api/publishing/accounts', params={'channel': 'sample'}).json()['tiktok']['items']
+        self.assertFalse(items[0]['usable'])
+        self.assertFalse(items[0]['upload_ready'])
+        self.assertIn('video.upload', items[0]['reason'])
+        self.enable(tiktok=publishing.PlatformSettings(enabled=True))
+        item = publication_center.prepare('sample', 'video', ['tiktok'])[0]
+        with self.assertRaises(publication_center.PublicationError):
+            publication_center.set_account(item['id'], 'no-upload', confirmed=True)
+
+    def test_account_assignment_rejects_unknown_or_unusable_destination(self):
+        make_channel()
+        self.connect_youtube()
+        self.enable(youtube=publishing.PlatformSettings(enabled=True))
+        item = publication_center.prepare('sample', 'video', ['youtube'])[0]
+        with self.assertRaises(publication_center.PublicationError):
+            publication_center.set_account(item['id'], 'MISSING', confirmed=True)
+        with persistence.connect() as db:
+            db.execute("UPDATE youtube_accounts SET state='disconnected' WHERE channel_id='UC1'")
+        with self.assertRaises(publication_center.PublicationError):
+            publication_center.set_account(item['id'], 'UC1', confirmed=True)
+
+    def test_account_api_lists_destinations_and_links_historical_publication(self):
+        make_channel()
+        self.connect_youtube()
+        self.enable(youtube=publishing.PlatformSettings(enabled=True))
+        client=TestClient(app)
+        items=client.get('/api/publishing/accounts',params={'channel':'sample'}).json()
+        self.assertEqual(items['youtube']['items'][0]['account_id'],'UC1')
+        self.assertIsNone(items['youtube']['channel_account_id'])
+        item=publication_center.prepare('sample','video',['youtube'])[0]
+        response=client.put('/api/publishing/publications/'+item['id']+'/account',json={'account_id':'UC1','confirmed':True})
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.json()['account_id'],'UC1')
+        self.assertEqual(publishing.settings_for('sample')['platforms']['youtube']['account_id'],'UC1')
+        rejected=client.put('/api/publishing/publications/'+item['id']+'/account',json={'account_id':'UC1','confirmed':False})
+        self.assertEqual(rejected.status_code,422)
 
     def test_manual_mode_stays_awaiting_authorization_and_defaults_to_approval(self):
         make_channel()

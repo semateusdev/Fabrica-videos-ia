@@ -29,6 +29,12 @@ class AuthorizeRequest(BaseModel):
     schedule_intent: Literal['now', 'auth', 'postpone', 'custom'] | None = None
 
 
+class AccountRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    account_id: str = Field(min_length=1, max_length=200)
+    confirmed: StrictBool
+
+
 class PublishNowRequest(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     confirmed: StrictBool
@@ -330,6 +336,26 @@ def publication_view(row):
     result['metadata'] = json.loads(result['metadata']) if result['metadata'] else None
     result['media_report'] = json.loads(result['media_report']) if result['media_report'] else None
     return result
+
+
+@router.get('/accounts')
+def connected_accounts(channel: str | None = None, platform: str | None = None):
+    from backend import publication_center
+    try:
+        return publication_center.accounts(channel, platform)
+    except publication_center.PublicationError as exc:
+        raise HTTPException(400, str(exc)) from None
+
+
+@router.put('/publications/{publication_id}/account')
+def assign_account(publication_id: str, request: AccountRequest):
+    from backend import publication_center
+    if not request.confirmed:
+        raise HTTPException(422, 'Se requiere confirmacion explicita')
+    try:
+        return publication_center.set_account(publication_id, request.account_id, confirmed=request.confirmed)
+    except publication_center.PublicationError as exc:
+        raise HTTPException(409, str(exc)) from None
 
 
 @router.get('/exports')

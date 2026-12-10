@@ -37,4 +37,22 @@ describe('studio audio deliveries', () => {
     expect(fixture.nativeElement.textContent).toContain('3 min');
     fixture.destroy();
   });
+
+  it('validates and tracks selected scenes for a new version', () => {
+    TestBed.configureTestingModule({imports:[StudioComponent],providers:[provideHttpClient(),provideRouter([])]});
+    const fixture=TestBed.createComponent(StudioComponent);
+    fixture.componentInstance.details.set({
+      channel:'c',project:'p',name:'Proyecto',status:'completed',story:'',
+      scenes:[{id:1,status:'completed'},{id:2,status:'completed'},{id:3,status:'technical_error'}],
+      partial_version_available:true,
+    });
+    fixture.componentInstance.versionMode='scenes';
+    fixture.componentInstance.createVersion();
+    expect(fixture.componentInstance.versionError()).toContain('al menos una escena');
+    fixture.componentInstance.toggleVersionScene(2,true);
+    expect(fixture.componentInstance.versionSceneCount()).toBe(1);
+    fixture.componentInstance.toggleVersionScene(2,false);
+    expect(fixture.componentInstance.versionSceneCount()).toBe(0);
+    fixture.destroy();
+  });
 });

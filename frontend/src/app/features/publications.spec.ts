@@ -54,6 +54,7 @@ describe('publications center', () => {
     fixture.componentInstance.select(pub);
     fixture.detectChanges();
     http.expectOne(`${BASE}/publications/abc/youtube-attempt`).flush({ attempt: null, history: [] });
+    http.expectOne(`${BASE}/accounts?channel=sample`).flush({youtube:{items:[{account_id:'UC1',name:'Canal',usable:true}],channel_account_id:'UC1'},facebook:{items:[],channel_account_id:null},tiktok:{items:[],channel_account_id:null}});
     http.expectOne('http://127.0.0.1:8765/api/integrations/youtube').flush({ configured: true, revision: 1, accounts: [{ channel_id: 'UC1', channel_name: 'Canal', scopes: [], state: 'connected', verified_at: '', metrics_enabled: false }] });
     fixture.componentInstance.title = 'Tema revisado';
     fixture.componentInstance.hashtags = '#historia';
@@ -73,6 +74,7 @@ describe('publications center', () => {
     fixture.componentInstance.select(pub);
     fixture.detectChanges();
     http.expectOne(`${BASE}/publications/abc/youtube-attempt`).flush({ attempt: null, history: [] });
+    http.expectOne(`${BASE}/accounts?channel=sample`).flush({youtube:{items:[{account_id:'UC1',name:'Canal',usable:true}],channel_account_id:'UC1'},facebook:{items:[],channel_account_id:null},tiktok:{items:[],channel_account_id:null}});
     http.expectOne('http://127.0.0.1:8765/api/integrations/youtube').flush({ configured: true, revision: 1, accounts: [{ channel_id: 'UC1', channel_name: 'Canal', scopes: [], state: 'connected', verified_at: '', metrics_enabled: false }] });
     expect(fixture.componentInstance.canAuthorize(pub)).toBe(true);
     fixture.componentInstance.ask('authorize', pub);
@@ -85,6 +87,29 @@ describe('publications center', () => {
     http.expectOne(`${BASE}/publications`).flush([pub]);
     http.expectOne(`${BASE}/exports`).flush([]);
     expect(fixture.componentInstance.pending()).toBeNull();
+    http.verify();
+  });
+
+  it('links a destination account and warns that authorization is invalidated', () => {
+    const { fixture, http } = setup();
+    const pub = item({ account_id: null, destination_name: null });
+    flushInitial(http, [pub]);
+    fixture.componentInstance.select(pub);
+    fixture.detectChanges();
+    http.expectOne(`${BASE}/publications/abc/youtube-attempt`).flush({ attempt: null, history: [] });
+    http.expectOne(`${BASE}/accounts?channel=sample`).flush({youtube:{items:[{account_id:'UC2',name:'Canal dos',usable:true}],channel_account_id:null},facebook:{items:[],channel_account_id:null},tiktok:{items:[],channel_account_id:null}});
+    http.expectOne('http://127.0.0.1:8765/api/integrations/youtube').flush({ configured: true, revision: 1, accounts: [] });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Cuenta de destino');
+    fixture.componentInstance.accountChoice = 'UC2';
+    fixture.componentInstance.assignAccount();
+    const request = http.expectOne(`${BASE}/publications/abc/account`);
+    expect(request.request.method).toBe('PUT');
+    expect(request.request.body).toEqual({ account_id: 'UC2', confirmed: true });
+    request.flush({ ...pub, account_id: 'UC2', destination_name: 'Canal dos', authorized: false, authorized_at: null, state_label: 'Falta autorizaci?n' });
+    http.expectOne(`${BASE}/accounts?channel=sample`).flush({youtube:{items:[{account_id:'UC2',name:'Canal dos',usable:true}],channel_account_id:'UC2'},facebook:{items:[],channel_account_id:null},tiktok:{items:[],channel_account_id:null}});
+    expect(fixture.componentInstance.selected()?.account_id).toBe('UC2');
+    expect(fixture.componentInstance.message()).toContain('Autoriza de nuevo');
     http.verify();
   });
 
@@ -109,6 +134,7 @@ describe('publications center', () => {
     request.flush([item()]);
     http.expectOne(`${BASE}/publications`).flush([item()]);
     http.expectOne(`${BASE}/exports`).flush([exported]);
+    http.expectOne(`${BASE}/accounts?channel=sample`).flush({youtube:{items:[{account_id:'UC1',name:'Canal',usable:true}],channel_account_id:'UC1'},facebook:{items:[],channel_account_id:null},tiktok:{items:[],channel_account_id:null}});
     http.verify();
   });
 });

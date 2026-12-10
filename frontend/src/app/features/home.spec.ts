@@ -54,7 +54,7 @@ describe('production capabilities', () => {
     http.expectOne('http://127.0.0.1:8765/api/projects/c/dos').flush({scenes:[]});fixture.detectChanges();
     const cards=fixture.nativeElement.querySelectorAll('.production-chart');
     expect(cards.length).toBe(2);expect(cards[0].textContent).toContain('50%');expect(cards[0].querySelector('[role="progressbar"]').getAttribute('aria-valuenow')).toBe('1');
-    expect(cards[1].textContent).toContain('no hay datos de escenas');expect(cards[1].querySelector('[role="progressbar"]')).toBeNull();
+    expect(cards[1].textContent).toContain('En cola');expect(cards[1].querySelector('[role="progressbar"]').getAttribute('aria-valuenow')).toBe('0');
     fixture.destroy();http.verify();
   });
   it('loads saved scenes for interrupted jobs and recent projects', () => {

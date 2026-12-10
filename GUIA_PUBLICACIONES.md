@@ -7,7 +7,9 @@ Esta guía explica cómo preparar, autorizar, programar y verificar la publicaci
 1. Abre **Biblioteca** o **Publicaciones**.
 2. En una tarjeta con estado **Completado** pulsa **Preparar publicación**, o en el centro abre la pestaña **Listos para preparar** y pulsa **Preparar publicación**.
 3. Selecciona las plataformas disponibles y confirma. Se crea un registro independiente por plataforma; todos quedan en **Falta autorización** (o **Acción manual** en TikTok).
-4. Revisa y edita título, descripción y hashtags. El agente local de Ollama propone el texto; si no hay analíticas almacenadas, el horario recomendado es una heurística documentada, no una predicción de audiencia.
+4. Revisa y edita título, descripción y hashtags. El agente local de Ollama propone un título y una descripción adaptados a cada plataforma, con hashtags, tanto al terminar una producción como al preparar videos históricos; si no hay analíticas almacenadas, el horario recomendado es una heurística documentada y no una predicción de audiencia.
+
+Si el video se generó antes de conectar las cuentas, abre la publicación en **Publicaciones**, usa **Cuenta de destino** para vincular una cuenta ya conectada y pulsa **Vincular cuenta**. Cambiar la cuenta invalida la autorización anterior; revisa el texto y vuelve a autorizar. No es necesario regenerar el video. La lista solo muestra cuentas conectadas con permiso suficiente para esa plataforma y explica el motivo cuando una no está disponible.
 
 Los videos se descubren desde el registro de proyectos: deben tener `proyecto.json` con estado completado y una exportación final legible. No se vuelve a ejecutar producción. Las plataformas sin cuenta conectada o sin permiso suficiente aparecen deshabilitadas con su motivo.
 

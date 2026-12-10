@@ -164,3 +164,21 @@ class NewProductionRequest(ProductionRequest):
     text: str = Field(min_length=1, max_length=12000)
     scenes: int = Field(ge=1, le=20)
     duration: int = Field(ge=1, le=60)
+
+
+class ProjectVersionRequest(ProductionRequest):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    mode: Literal['full', 'scenes']
+    scenes: list[int] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode='after')
+    def check_version_selection(self):
+        if len(self.scenes) != len(set(self.scenes)):
+            raise ValueError('Scene selection must not contain duplicates')
+        if self.mode == 'scenes' and not self.scenes:
+            raise ValueError('Select at least one scene to regenerate')
+        if self.mode == 'full' and self.scenes:
+            raise ValueError('Full versions must not include a scene selection')
+        if any(not 1 <= scene <= 1000 for scene in self.scenes):
+            raise ValueError('Scene identifiers must be positive')
+        return self

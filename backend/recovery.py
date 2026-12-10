@@ -14,7 +14,7 @@ from gpu_coordinator import gpu_lock
 
 
 def diagnosis(job, *, project=None):
-    if job['kind'] not in ('new_video', 'video', 'recovery') or job['state'] not in ('failed', 'cancelled'):
+    if job['kind'] not in ('new_video', 'video', 'recovery', 'version') or job['state'] not in ('failed', 'cancelled'):
         return None
     if project is None:
         project = project_path(job['channel'], job['project'])
@@ -30,7 +30,7 @@ def diagnosis(job, *, project=None):
 
 def summary(job):
     """Return only fixed, public facts from known project recovery files."""
-    if job['kind'] not in ('new_video', 'video', 'recovery', 'audio', 'postproduction'):
+    if job['kind'] not in ('new_video', 'video', 'recovery', 'version', 'audio', 'postproduction'):
         return None
     project = project_path(job['channel'], job['project'])
     result = {}

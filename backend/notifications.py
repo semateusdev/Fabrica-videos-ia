@@ -20,6 +20,7 @@ except ImportError:
 
 _KIND_NAMES = {
     'new_video': 'Video nuevo',
+    'version': 'Nueva versión de video',
     'video': 'Video',
     'audio': 'Producción de sonido',
     'postproduction': 'Postproducción',
@@ -41,6 +42,7 @@ _PUBLICATION_TITLES = {
     'authorization_accepted': ('Autorización de publicación registrada', '🔐'),
     'uploading': ('Publicación en curso', '📤'),
     'tiktok_completion_required': ('TikTok: completa la publicación', '📱'),
+    'account_assigned': ('Cuenta de publicación actualizada', '🔗'),
 }
 
 
@@ -137,7 +139,7 @@ def _job_context(job):
         facts.append(('Tema', title))
     kind_name = _KIND_NAMES.get(job['kind'], job['kind'])
     facts.append(('Tipo', kind_name))
-    if job['kind'] == 'new_video':
+    if job['kind'] in ('new_video', 'version'):
         scenes, duration = parameters.get('scenes'), parameters.get('duration')
         if isinstance(scenes, int) and scenes > 0:
             facts.append(('Escenas', f'{scenes}' + (f' · {duration} s por escena' if isinstance(duration, int) else '')))
@@ -212,7 +214,7 @@ def add_job_completion(db, job, verified=None):
         facts.append(('Archivo', artifact))
     if isinstance(verified, (tuple, list)) and len(verified) > 1 and verified[1]:
         facts.append(('SHA-256', f'{verified[1]}\u2026'))
-    if kind in ('new_video', 'video'):
+    if kind in ('new_video', 'video', 'version'):
         title = 'Video final listo'
         lead = 'la producción terminó. La entrega final quedó registrada.'
         icon = '🎬'
@@ -252,6 +254,7 @@ def _add_job_event(job, dedup_suffix, kind, title, lead, state, icon, extra_fact
 
 def add_job_queued(job):
     labels = {
+        'version': ('Nueva versión en cola', 'la nueva versión quedó registrada en la cola local.', 'Esperando turno de GPU para regenerar las escenas seleccionadas.', '🎬'),
         'new_video': ('Nueva producción en cola', 'tu solicitud de video quedó registrada en la cola local.', '🕒 Esperando turno de GPU. Te avisaré al iniciar, por cada escena y al terminar.', '🎬'),
         'video': ('Video en cola', 'tu solicitud de video quedó registrada en la cola local.', '🕒 Esperando turno de GPU. Te avisaré al iniciar y al terminar.', '🎬'),
         'audio': ('Producción de sonido en cola', 'la nueva generación de sonido quedó registrada en la cola local.', '🕒 Esperando turno de GPU. Te avisaré al iniciar y al terminar la mezcla.', '🎧'),
@@ -266,6 +269,7 @@ def add_job_queued(job):
 
 def add_job_started(job):
     labels = {
+        'version': ('Nueva versión iniciada', 'la regeneración de las escenas seleccionadas ya está en curso.', 'Trabajando en la nueva versión. Te avisaré por cada escena completada.', '🎬'),
         'new_video': ('Producción iniciada', 'la generación del video ya está en curso.', '⚙️ Trabajando en la producción. Te avisaré por cada escena completada.', '🎬'),
         'video': ('Video iniciado', 'la generación del video ya está en curso.', '⚙️ Trabajando en la producción.', '🎬'),
         'audio': ('Producción de sonido iniciada', 'la generación de audio ya está en curso.', '⚙️ Mezclando narración, ambiente y efectos.', '🎧'),
