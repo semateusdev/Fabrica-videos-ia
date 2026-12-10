@@ -22,7 +22,7 @@ describe('informational navigation', () => {
     http.expectOne('http://127.0.0.1:8765/api/integrations/telegram').flush({configured:false,recipient_verified:false});
     http.expectOne('http://127.0.0.1:8765/api/integrations/youtube').flush({configured:false,revision:0,accounts:[],authorization:'idle'});
     http.expectOne('http://127.0.0.1:8765/api/integrations/facebook').flush({configured:false,revision:0,redirect_uri:null,pages:[]});
-    http.expectOne('http://127.0.0.1:8765/api/integrations/tiktok').flush({configured:false,revision:0,redirect_uri:null,accounts:[]});
+    http.expectOne('http://127.0.0.1:8765/api/integrations/tiktok').flush({configured:false,revision:0,redirect_uri:null,environment:'sandbox',environments:{sandbox:{environment:'sandbox',configured:false,revision:0,redirect_uri:null,default_redirect_uri:'http://127.0.0.1:8000/api/auth/tiktok/callback',scopes:[],supported_scopes:[]},production:{environment:'production',configured:false,revision:0,redirect_uri:null,default_redirect_uri:'http://127.0.0.1:8000/api/auth/tiktok/callback',scopes:[],supported_scopes:[]}},accounts:[]});
     harness.detectChanges();
     expect(harness.routeNativeElement?.textContent).toContain('Conexión local');
     expect(harness.routeNativeElement?.textContent).toContain('Integraciones');

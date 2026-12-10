@@ -1,5 +1,7 @@
 """Local integration setup endpoints; credentials are write-only."""
-from fastapi import APIRouter, HTTPException
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from backend import credential_vault, telegram_integration as telegram, youtube_auth, facebook_auth, tiktok_auth
 
@@ -68,9 +70,15 @@ class FacebookPageToken(BaseModel):
 
 class TikTokCredentials(BaseModel):
     model_config=ConfigDict(extra='forbid')
+    environment:Literal['sandbox','production']='sandbox'
     client_key:str=Field(min_length=8,max_length=128)
     client_secret:str=Field(min_length=8,max_length=256)
-    redirect_uri:str=Field(min_length=10,max_length=2048)
+    redirect_uri:str=Field(default='',max_length=2048)
+    scopes:list[str]|None=None
+
+class TikTokAuthorization(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    environment:Literal['sandbox','production']='sandbox'
 
 
 class TikTokCallback(BaseModel):
@@ -181,11 +189,13 @@ def tiktok_status(): return invoke(tiktok_auth.status)
 
 @router.put('/tiktok/credentials')
 def configure_tiktok(request:TikTokCredentials):
-    return invoke(tiktok_auth.configure,request.client_key,request.client_secret,request.redirect_uri)
+    return invoke(tiktok_auth.configure,request.environment,request.client_key,request.client_secret,
+                  request.redirect_uri or None,request.scopes)
 
 
 @router.post('/tiktok/authorize')
-def authorize_tiktok(): return invoke(tiktok_auth.begin)
+def authorize_tiktok(request:TikTokAuthorization=TikTokAuthorization()):
+    return invoke(tiktok_auth.begin,request.environment)
 
 
 @router.post('/tiktok/callback')
@@ -193,10 +203,21 @@ def callback_tiktok(request:TikTokCallback): return invoke(tiktok_auth.complete,
 
 
 @router.post('/tiktok/accounts/{open_id}/validate')
-def validate_tiktok(open_id:str): return invoke(tiktok_auth.validate,open_id)
+def validate_tiktok(open_id:str,environment:Literal['sandbox','production']|None=Query(default=None)):
+    return invoke(tiktok_auth.validate,open_id,environment)
 
 
 @router.post('/tiktok/accounts/{open_id}/disconnect')
-def disconnect_tiktok(open_id:str):
-    invoke(tiktok_auth.disconnect,open_id)
-    return {'disconnected':True}
+def disconnect_tiktok(open_id:str,environment:Literal['sandbox','production']|None=Query(default=None)):
+    return invoke(tiktok_auth.disconnect,open_id,environment)
+
+
+@router.get('/tiktok/accounts/{open_id}')
+def tiktok_account_details(open_id:str,environment:Literal['sandbox','production']|None=Query(default=None)):
+    return invoke(tiktok_auth.account_details,open_id,environment)
+
+
+@router.get('/tiktok/accounts/{open_id}/videos')
+def tiktok_videos(open_id:str,environment:Literal['sandbox','production']|None=Query(default=None),
+                  cursor:int=Query(default=0,ge=0),max_count:int=Query(default=20,ge=1,le=20)):
+    return invoke(tiktok_auth.videos,open_id,environment,cursor,max_count)

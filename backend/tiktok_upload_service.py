@@ -56,8 +56,9 @@ def _publication(publication_id):
         return db.execute('''SELECT p.*,s.revision AS settings_revision,s.settings,c.revision AS current_revision,
             c.archived,ta.revision AS app_revision,a.app_revision AS account_app_revision,a.scopes,a.state AS account_state
             FROM publications p LEFT JOIN publishing_settings s ON s.channel_id=p.channel_id
-            LEFT JOIN channels c ON c.id=p.channel_id LEFT JOIN tiktok_app ta ON ta.singleton=1
-            LEFT JOIN tiktok_accounts a ON a.open_id=p.account_id WHERE p.id=?''',(publication_id,)).fetchone()
+            LEFT JOIN channels c ON c.id=p.channel_id
+            LEFT JOIN tiktok_accounts a ON a.open_id=p.account_id
+            LEFT JOIN tiktok_apps ta ON ta.environment=a.environment WHERE p.id=?''',(publication_id,)).fetchone()
 
 
 def approve(publication_id,*,account_id,artifact_hash,metadata_revision,configuration_revision,confirmed):
@@ -101,7 +102,7 @@ def _guard(attempt,write):
     destination=settings.platforms['tiktok']
     if not settings.enabled or not destination.enabled or destination.account_id!=attempt['account_id']:
         raise tiktok_upload_state.TikTokUploadError('TikTok destination is disabled')
-    if set(json.loads(row['scopes'] or '[]')) != set(tiktok_auth.SCOPES):
+    if not {'user.info.basic',tiktok_auth.UPLOAD_SCOPE}.issubset(set(json.loads(row['scopes'] or '[]'))):
         raise tiktok_upload_state.TikTokUploadError('TikTok permissions changed')
     if write:
         pauses=publishing_policy.pause_status(row['channel_id'])

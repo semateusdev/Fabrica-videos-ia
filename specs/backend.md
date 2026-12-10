@@ -38,7 +38,9 @@ The project path is resolved before taking the write lock; checkpoint diagnosis 
 
 `POST /api/integrations/youtube/authorize` uses a strict Pydantic body with optional `upload` and `manage` booleans. The read-only request is `{}`, publishing is `{"upload":true}` and remote schedule management is `{"upload":true,"manage":true}`. `manage` selects `youtube.force-ssl`; it is rejected without upload permission. Unknown fields remain HTTP 422 and are never ignored. The Angular integration chooses the mode explicitly instead of serializing false capability flags.
 
-The Facebook and TikTok authorization endpoints accept no request model because their scope sets are fixed by the configured application flow. Their Angular clients send an empty body. Regression tests fix these empty-body contracts so neither integration sends stale capability fields. OAuth credentials remain write-only and are not part of these responses or authorization payloads.
+The Facebook authorization endpoint accepts no request model because its scope set is fixed by the configured application flow. The TikTok authorization endpoint accepts only `{"environment":"sandbox"}` or `{"environment":"production"}`; the default is Sandbox for backward compatibility. Its credential endpoint accepts the environment, write-only Client Key and Secret, redirect URI and the supported requested-scope subset. Regression tests fix these contracts so the client cannot send stale capability fields. OAuth credentials and tokens remain write-only and are not part of responses or authorization payloads.
+
+`GET /api/auth/tiktok/callback` is the registered Desktop Login Kit loopback endpoint. It validates a persisted, hashed, one-use state, compares the exact redirect and exchanges the code with the encrypted PKCE verifier. TikTok's challenge encoding is lowercase hexadecimal SHA-256, not base64. The callback returns a Spanish HTML result page without echoing `code`, `state`, tokens or provider error text.
 
 ## Facebook direct Page token contract
 

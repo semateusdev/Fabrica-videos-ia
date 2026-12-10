@@ -8,6 +8,7 @@ from backend.jobs import Manager
 from backend.routes.api import router
 from backend.routes.publishing import router as publishing_router
 from backend.routes.integrations import router as integrations_router
+from backend.routes.tiktok_callback import router as tiktok_callback_router
 from backend.publishing import PreparationManager
 from backend.notifications import NotificationManager
 from backend.publishing_agent import AgentManager
@@ -86,3 +87,4 @@ async def local_only(request: Request, call_next):
 app.include_router(router)
 app.include_router(publishing_router)
 app.include_router(integrations_router)
+app.include_router(tiktok_callback_router)

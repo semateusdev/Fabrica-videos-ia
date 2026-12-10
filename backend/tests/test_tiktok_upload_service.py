@@ -30,10 +30,13 @@ class TikTokUploadServiceTest(unittest.TestCase):
             db.execute('CREATE TABLE channel_revisions(channel_id TEXT,revision INTEGER,config TEXT)')
             db.execute('INSERT INTO channels VALUES(?,?,?)',('dynamic',1,0))
             db.execute('INSERT INTO channel_revisions VALUES(?,?,?)',('dynamic',1,json.dumps({'name':'Dynamic'})))
-            db.execute('INSERT INTO tiktok_app VALUES(1,1,?,?,?,?)',('key12345'[::-1].encode(),'secret12345'[::-1].encode(),'https://example.org/callback','2026'))
+            db.execute('INSERT INTO tiktok_apps VALUES(?,?,?,?,?,?,?)',('sandbox',1,'key12345'[::-1].encode(),
+                'secret12345'[::-1].encode(),tiktok_auth.LOCAL_REDIRECT_URI,json.dumps(list(tiktok_auth.DEFAULT_SCOPES)),'2026'))
             expires=(datetime.now(timezone.utc)+timedelta(hours=1)).isoformat()
-            db.execute('INSERT INTO tiktok_accounts VALUES(?,?,?,?,?,?,?,?,?,?,?)',('open-123','Cuenta','',1,
-                b'access-token'[::-1],b'refresh-token'[::-1],expires,expires,json.dumps(list(tiktok_auth.SCOPES)),'connected','2026'))
+            db.execute('''INSERT INTO tiktok_accounts(open_id,display_name,avatar_url,app_revision,
+                access_token_cipher,refresh_token_cipher,access_expires_at,refresh_expires_at,scopes,state,
+                verified_at,environment) VALUES(?,?,?,?,?,?,?,?,?,?,?,'sandbox')''',('open-123','Cuenta','',1,
+                b'access-token'[::-1],b'refresh-token'[::-1],expires,expires,json.dumps(list(tiktok_auth.DEFAULT_SCOPES)),'connected','2026'))
         settings=publishing.PublishingSettings(enabled=True);settings.platforms['tiktok'].enabled=True
         settings.platforms['tiktok'].account_id='open-123';publishing.save_settings('dynamic',settings,0)
         report={'artifact_hash':self.hash,'checks':[{'code':code,'status':'pass'} for code in ('decode','video_audio','api_container','api_codec','api_frame_rate','api_dimensions','api_duration','api_size')]}
@@ -91,7 +94,16 @@ class TikTokUploadServiceTest(unittest.TestCase):
 
     def test_disconnect_revokes_future_writes(self):
         attempt=self.approve().json()['id'];action='/api/publishing/tiktok-attempts/'+attempt+'/'
-        delivered=tiktok_auth.disconnect('open-123')
+        with patch('backend.tiktok_auth._revoke',return_value='confirmed'):
+            delivered=tiktok_auth.disconnect('open-123')
         self.assertTrue(delivered['disconnected'])
         self.assertEqual(self.client.post(action+'start').status_code,409)
+        self.adapter.initialize_upload.assert_not_called()
+
+    def test_partial_permissions_keep_account_but_block_upload(self):
+        scopes=[scope for scope in tiktok_auth.DEFAULT_SCOPES if scope!=tiktok_auth.UPLOAD_SCOPE]
+        with persistence.connect() as db:
+            db.execute('UPDATE tiktok_accounts SET scopes=? WHERE open_id=?',(json.dumps(scopes),'open-123'))
+        response=self.approve()
+        self.assertEqual(response.status_code,409)
         self.adapter.initialize_upload.assert_not_called()

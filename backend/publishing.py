@@ -191,10 +191,9 @@ def save_settings(channel, settings, expected_revision, automatic_consent=False,
                 continue
             if platform == 'tiktok':
                 account=db.execute('''SELECT a.state,a.scopes,a.app_revision,p.revision FROM tiktok_accounts a
-                    JOIN tiktok_app p ON p.singleton=1 WHERE a.open_id=?''',(options.account_id,)).fetchone()
-                if (not account or account['state']!='connected' or account['app_revision']!=account['revision']
-                    or not set(tiktok_auth.SCOPES).issubset(set(json.loads(account['scopes'])))):
-                    raise ConfigurationError('The selected TikTok account is not connected with required permissions')
+                    JOIN tiktok_apps p ON p.environment=a.environment WHERE a.open_id=?''',(options.account_id,)).fetchone()
+                if not account or account['state']!='connected' or account['app_revision']!=account['revision']:
+                    raise ConfigurationError('The selected TikTok account is not connected')
                 continue
             if platform != 'youtube':
                 raise ConfigurationError('This platform does not support account connections yet')

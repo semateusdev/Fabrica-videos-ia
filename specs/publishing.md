@@ -67,9 +67,15 @@ Facebook supports local scheduling, native scheduling and explicit draft/public/
 
 ### Authorization
 
-The TikTok integration uses Login Kit for Web with `user.info.basic` and `video.upload`. The user supplies the client key, client secret and an existing HTTPS callback URL without user information, query or fragment. The OAuth URL uses a random one-use state that expires after ten minutes. The user pastes the complete callback URL; the backend verifies the exact configured URL, state and code, exchanges the token and verifies the returned `open_id` and profile before storing a connected account.
+The TikTok integration uses the official Desktop Login Kit with OAuth 2.0 and PKCE. Sandbox and Production are separate application records with independent DPAPI-protected client keys and secrets. The registered redirect is `http://127.0.0.1:8000/api/auth/tiktok/callback`; the backend also accepts an existing HTTPS callback without user information, query or fragment. The authorization URL includes a random one-use state and `code_challenge_method=S256`. TikTok expects the PKCE challenge as the lowercase hexadecimal SHA-256 digest of the verifier, not base64. The verifier is encrypted until the code is exchanged.
 
-Access and refresh tokens are encrypted with DPAPI. Access tokens are short-lived and are refreshed immediately before use when near expiry. Refresh-token rotation is persisted atomically with optimistic checks. Replacing the TikTok application, disconnecting, or a remote revoked token makes the account unusable until authorization is repeated.
+The loopback callback validates state and the exact configured redirect before exchanging the authorization code with `code_verifier`. State records are persisted and consumed once; they expire after ten minutes. The backend stores the returned `open_id`, token metadata, partial scope grant, profile and statistics. The configured scope pool contains only `user.info.basic`, `user.info.profile`, `user.info.stats`, `video.list` and optional `video.upload`. A partial grant keeps the account connected and exposes only the capabilities actually authorized; upload remains unavailable without `video.upload`.
+
+Access and refresh tokens are encrypted with DPAPI. Access tokens are short-lived and are refreshed immediately before use when near expiry. Refresh-token rotation is persisted atomically with optimistic checks. An invalid or expired refresh grant moves the account to `reconnect_required` without deleting the audit record. Replacing credentials disconnects accounts only in that environment. Disconnect attempts official token revocation with a bounded request and always clears local tokens; an unconfirmed remote revocation is reported distinctly. Multiple accounts and channels are independent.
+
+### Display API
+
+`GET /api/integrations/tiktok/accounts/{open_id}` reads account identity, profile and available statistics through the official Display API. `GET .../videos` lists published videos only when `video.list` was granted. Missing permissions, access-token failures, provider errors and network failures return sanitized unavailable states rather than fabricated data or secrets. Returned statistics are provider observations, not guaranteed publication performance.
 
 ### Inbox draft upload
 
@@ -100,7 +106,7 @@ The localhost-only publication WebSocket replays durable state events from a cur
 These checks require real apps, accounts and human review; they are not covered by the implementation tests:
 
 1. Authorize a YouTube account with upload and management scopes. Verify channel identity, quota behavior, a private native schedule, a remote reschedule and a remote cancellation that leaves the video private. Confirm that a lost management response displays `outcome_unknown` and is not retried.
-2. Authorize a TikTok application approved for the required scopes, register the exact HTTPS callback and complete Login Kit. Disconnect and reauthorize separately to verify error handling.
+2. Configure Sandbox and Production separately, confirm the registered `http://127.0.0.1:8000/api/auth/tiktok/callback`, and complete Desktop Login Kit with PKCE. Verify partial scopes, token rotation, expiration, Display API reads, revocation and reconnect behavior.
 3. In TikTok, test a short upload below 5 MiB, a payload above 5 MiB that exercises multiple chunks, and the largest account-compatible source intended for use. Verify processing, arrival in the creator inbox, completion in TikTok and `PUBLISH_COMPLETE`.
 4. Simulate or observe an interrupted TikTok start and interrupted chunk. Confirm that the app reports uncertainty, does not replay automatically, and instructs the user to inspect the provider.
 5. Confirm that `SEND_TO_USER_INBOX` still shows publication as incomplete and that no public URL is displayed without provider confirmation.
@@ -114,7 +120,9 @@ These checks require real apps, accounts and human review; they are not covered 
 
 - [YouTube videos: `status.publishAt`](https://developers.google.com/youtube/v3/docs/videos#status.publishAt)
 - [YouTube `videos.list`](https://developers.google.com/youtube/v3/docs/videos/list)
-- [TikTok Login Kit for Web](https://developers.tiktok.com/doc/login-kit-web/)
+- [TikTok Desktop Login Kit](https://developers.tiktok.com/docs/en/login-kit-desktop)
+- [TikTok OAuth user access token management](https://developers.tiktok.com/docs/en/oauth-user-access-token-management)
+- [TikTok Display API overview](https://developers.tiktok.com/docs/en/display-api-overview)
 - [TikTok user access token management](https://developers.tiktok.com/doc/oauth-user-access-token-management/)
 - [TikTok upload video initialization](https://developers.tiktok.com/doc/content-posting-api-reference-upload-video/)
 - [TikTok media transfer](https://developers.tiktok.com/doc/content-posting-api-media-transfer-guide/)
