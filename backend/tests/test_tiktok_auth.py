@@ -122,6 +122,14 @@ class TikTokAuthorizationTest(unittest.TestCase):
         self.assertEqual(self.client.put('/api/integrations/tiktok/credentials',
             json={**self.config,'redirect_uri':'http://localhost/callback'}).status_code,400)
 
+    def test_loopback_redirect_can_use_the_running_backend_port(self):
+        body={**self.config,'redirect_uri':'http://127.0.0.1:8765/api/auth/tiktok/callback'}
+        saved=self.client.put('/api/integrations/tiktok/credentials',json=body)
+        self.assertEqual(saved.status_code,200)
+        self.assertEqual(saved.json()['redirect_uri'],'http://127.0.0.1:8765/api/auth/tiktok/callback')
+        wrong={**self.config,'redirect_uri':'http://127.0.0.1:8765/not-the-callback'}
+        self.assertEqual(self.client.put('/api/integrations/tiktok/credentials',json=wrong).status_code,400)
+
     def test_local_callback_is_single_use(self):
         _,state=self.begin()
         with patch('backend.tiktok_auth._token_request',return_value=self.token()), \

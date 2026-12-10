@@ -75,18 +75,18 @@ Cuando existe un ID de Reel, el servicio consulta su estado con un número limit
 
 ## TikTok
 
-El flujo usa [TikTok Login Kit para Web](https://developers.tiktok.com/doc/login-kit-web/) y la [Content Posting API](https://developers.tiktok.com/doc/content-posting-api-get-started/). Envía un borrador a la bandeja del creador; no promete publicación pública automática.
+El flujo usa [TikTok Desktop Login Kit](https://developers.tiktok.com/docs/en/login-kit-desktop) y la [Content Posting API](https://developers.tiktok.com/docs/en/content-posting-api-get-started/). Envía un borrador a la bandeja del creador; no promete publicación pública automática.
 
-1. En TikTok for Developers, crea una aplicación con Login Kit y Content Posting API. Solicita `user.info.basic` y `video.upload`, completa la revisión que TikTok exija y registra una URL HTTPS de retorno propia. La URL debe coincidir exactamente, no puede apuntar a `localhost` y no puede llevar usuario, consulta ni fragmento.
-2. En **Configuración → Integraciones → TikTok**, introduce la clave y el secreto de la aplicación y la misma URL HTTPS. Guarda la aplicación, abre el enlace de autorización y concede los permisos.
-3. Copia la dirección completa a la que vuelva el navegador y pégala en **Verificar cuenta** antes de diez minutos. La aplicación valida el estado de un solo uso, intercambia el código y verifica el `open_id` y el perfil devueltos. No compartas ni guardes la dirección en capturas.
+1. En TikTok for Developers, registra el callback local exacto que usa el backend: `http://127.0.0.1:8765/api/auth/tiktok/callback`. Debe coincidir en esquema, host, puerto y ruta; no lleva usuario, consulta ni fragmento. La ruta es fija y puedes cambiar el puerto loopback si el backend corre en otro puerto.
+2. En **Configuración → Integraciones → TikTok**, elige Sandbox o Producción, introduce la Client Key, el Client Secret y la misma URI de retorno, y guarda. Los permisos solicitados son `user.info.basic`, `user.info.profile`, `user.info.stats`, `video.list` y, si está aprobado, `video.upload`.
+3. Pulsa **Conectar cuenta de TikTok** y completa la autorización en la ventana de TikTok. El callback local valida el estado de un solo uso, intercambia el código con PKCE y actualiza la cuenta automáticamente. Si el navegador no vuelve, puedes pegar la dirección de retorno antes de diez minutos; no compartas ni guardes esa dirección en capturas.
 4. En **Canales → Configurar → Exportación → Publicación**, selecciona la cuenta TikTok conectada y guarda la configuración del canal. Un cambio de aplicación invalida las autorizaciones anteriores.
 5. En **Publicaciones**, ejecuta **Verificar características del video**, revisa la copia técnica disponible, el texto, la marca de agua, las divulgaciones y la cuenta. Marca la aprobación explícita y reserva el borrador.
 6. **Iniciar carga remota** y **Enviar siguiente bloque** son acciones separadas. Después de enviar todos los bloques, consulta el estado en TikTok. El servicio y la conexión deben estar activos.
 7. `PROCESSING_UPLOAD` significa que TikTok sigue procesando. `SEND_TO_USER_INBOX` significa que el borrador llegó a la bandeja, pero la publicación aún no está confirmada: debes completarla dentro de TikTok. Solo `PUBLISH_COMPLETE` se muestra como publicado; la aplicación no inventa una URL pública.
 8. Puedes cancelar únicamente antes de iniciar el envío. Si el inicio de la carga o un bloque tienen resultado incierto, la aplicación no los repite. Revisa la bandeja, la cuenta y los permisos antes de crear otro intento.
 
-Los tokens se cifran con DPAPI. El token de acceso se renueva automáticamente y la rotación del token de refresco se guarda de forma atómica. Si TikTok revocó el permiso o cambió la aplicación, inicia otra vez la autorización. **Desconectar** borra la sesión local e impide nuevas escrituras, pero no necesariamente revoca el permiso en TikTok.
+Los tokens se cifran con DPAPI. El token de acceso se renueva automáticamente y la rotación del token de refresco se guarda de forma atómica. Si TikTok revocó el permiso o cambió la aplicación, inicia otra vez la autorización. **Desconectar** intenta revocar el permiso en TikTok y siempre borra la sesión local; si la revocación remota no se confirma, la interfaz lo indica.
 
 La inspección del original y la generación de una copia MP4 compatible siguen disponibles aunque no haya cuenta conectada. El recordatorio manual, la descarga verificada y el texto copiable continúan siendo respaldo cuando no se usa la carga oficial. Ninguno de esos pasos publica contenido.
 

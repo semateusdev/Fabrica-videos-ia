@@ -1,7 +1,7 @@
 ﻿import {Component,OnDestroy,inject,signal} from '@angular/core';
 import {Api,TikTokAccount,TikTokAccountDetails,TikTokEnvironment,TikTokStatus,TikTokVideos} from '../core/api';
 
-const DEFAULT_REDIRECT='http://127.0.0.1:8000/api/auth/tiktok/callback';
+const DEFAULT_REDIRECT='http://127.0.0.1:8765/api/auth/tiktok/callback';
 const DEFAULT_SCOPES=['user.info.basic','user.info.profile','user.info.stats','video.list','video.upload'];
 
 @Component({selector:'vf-tiktok-integration',standalone:true,template:`
@@ -63,7 +63,7 @@ export class TikTokIntegrationComponent implements OnDestroy {
  scopeEnabled(value:string){return this.scopes().includes(value);}
  toggleScope(value:string,enabled:boolean){const current=this.scopes();this.scopes.set(enabled?[...new Set([...current,value])]:current.filter(item=>item!==value));}
  scopeLabel(value:string){return ({'user.info.basic':'Identidad básica','user.info.profile':'Perfil público','user.info.stats':'Estadísticas','video.list':'Videos publicados','video.upload':'Carga de borrador'} as Record<string,string>)[value]||value;}
- configure(){this.busy.set(true);this.error.set('');this.message.set('');this.api.tiktokCredentials(this.environment(),this.key,this.secret,this.redirect,this.scopes()).subscribe({next:r=>{this.key='';this.secret='';this.redirect=r.redirect_uri;this.authUrl.set('');this.busy.set(false);this.message.set('Aplicación de TikTok guardada para '+this.environmentLabel(r.environment)+'.');this.refresh();},error:()=>{this.secret='';this.busy.set(false);this.error.set('No se pudo guardar la aplicación, los permisos o la URI de retorno.');}});}
+ configure(){this.busy.set(true);this.error.set('');this.message.set('');this.api.tiktokCredentials(this.environment(),this.key,this.secret,this.redirect,this.scopes()).subscribe({next:r=>{this.key='';this.secret='';this.redirect=r.redirect_uri;this.authUrl.set('');this.busy.set(false);this.message.set('Aplicación de TikTok guardada para '+this.environmentLabel(r.environment)+'.');this.refresh();},error:e=>{this.secret='';this.busy.set(false);const detail=e?.error?.detail;this.error.set(typeof detail==='string'?detail:'No se pudo guardar la aplicación, los permisos o la URI de retorno.');}});}
  connect(environment: TikTokEnvironment=this.environment()){this.environment.set(environment);this.syncEnvironment();this.busy.set(true);this.error.set('');this.message.set('');this.api.tiktokAuthorize(environment).subscribe({next:r=>{this.authUrl.set(r.authorization_url);this.busy.set(false);this.message.set('Autorización iniciada en '+this.environmentLabel(r.environment)+'. Completa la ventana de TikTok.');this.startPolling();this.open(r.authorization_url);},error:()=>{this.busy.set(false);this.error.set('No se pudo iniciar la autorización de TikTok. Revisa las credenciales del entorno.');}});}
  private open(url:string){try{if(typeof window!=='undefined'&&typeof window.open==='function')window.open(url,'_blank','noopener,noreferrer');}catch{}}
  private startPolling(){this.stopPolling();const before=this.accounts().filter(account=>account.state==='connected').length;let attempts=0;this.poll=setInterval(()=>{attempts+=1;if(attempts>100){this.stopPolling();return;}this.api.tiktokStatus().subscribe({next:s=>{this.status.set(s);if(s.accounts.filter(account=>account.state==='connected').length>before){this.stopPolling();this.authUrl.set('');this.message.set('Cuenta de TikTok conectada.');}},error:()=>{}});},3000);}

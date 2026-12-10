@@ -26,7 +26,8 @@ CORE_SCOPES = ('user.info.basic', 'user.info.profile', 'user.info.stats', 'video
 UPLOAD_SCOPE = 'video.upload'
 DEFAULT_SCOPES = CORE_SCOPES + (UPLOAD_SCOPE,)
 SCOPES = DEFAULT_SCOPES
-LOCAL_REDIRECT_URI = 'http://127.0.0.1:8000/api/auth/tiktok/callback'
+LOCAL_CALLBACK_PATH = '/api/auth/tiktok/callback'
+LOCAL_REDIRECT_URI = 'http://127.0.0.1:8765/api/auth/tiktok/callback'
 FLOW_TTL_SECONDS = 600
 PROFILE_FIELDS = ('bio_description', 'profile_deep_link', 'is_verified')
 STAT_FIELDS = ('follower_count', 'following_count', 'likes_count', 'video_count')
@@ -51,8 +52,9 @@ def _environment(value):
 def _redirect(value):
     try:
         parsed = urlsplit(value)
-        local = (parsed.scheme == 'http' and parsed.hostname == '127.0.0.1'
-                 and parsed.port == 8000 and parsed.path == '/api/auth/tiktok/callback')
+        local = (parsed.scheme == 'http' and parsed.hostname in ('127.0.0.1', 'localhost', '::1')
+                 and parsed.port is not None and 1 <= parsed.port <= 65535
+                 and parsed.path == LOCAL_CALLBACK_PATH)
         remote = (parsed.scheme == 'https' and bool(parsed.hostname) and parsed.port in (None, 443)
                   and not parsed.username and not parsed.password)
         if not (local or remote) or parsed.username or parsed.password or parsed.query or parsed.fragment or len(value) > 2048:
@@ -61,7 +63,7 @@ def _redirect(value):
             raise ValueError()
         return urlunsplit((parsed.scheme, parsed.netloc, parsed.path or '/', '', ''))
     except ValueError:
-        raise TikTokError('The TikTok redirect must be the registered local callback or an HTTPS URL') from None
+        raise TikTokError('The TikTok redirect must use the local callback path on a loopback port or an HTTPS URL') from None
 
 
 def _scopes(value):
