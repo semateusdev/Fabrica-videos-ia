@@ -290,7 +290,42 @@ def project_artifacts(channel: str, project: str): return artifacts(channel, pro
 @router.get('/projects/{channel}/{project}/media/{name:path}')
 def media(channel: str, project: str, name: str): return FileResponse(media_path(project_path(channel, project), name), headers={'X-Content-Type-Options': 'nosniff'})
 
+def _recover_missing_project(request):
+    """Retry a failed new-video production that never created its project."""
+    with connect() as db:
+        row = db.execute(
+            "SELECT parameters FROM jobs WHERE channel=? AND project=? AND kind='new_video' "
+            "AND state IN ('failed','cancelled') ORDER BY created_at DESC LIMIT 1",
+            (request.channel, request.project)).fetchone()
+    if not row:
+        raise HTTPException(409, 'No hay una producci\u00f3n fallida que se pueda reintentar para este proyecto.')
+    try:
+        parameters = json.loads(row['parameters'] or '{}')
+    except (TypeError, ValueError):
+        parameters = {}
+    text, scenes, duration = parameters.get('text'), parameters.get('scenes'), parameters.get('duration')
+    snapshot = parameters.get('channel_snapshot')
+    valid = (isinstance(text, str) and text.strip() and type(scenes) is int and 1 <= scenes <= 20
+             and type(duration) is int and 1 <= duration <= 60 and isinstance(snapshot, dict))
+    if not valid:
+        raise HTTPException(409, 'La producci\u00f3n anterior no conserva el tema ni la configuraci\u00f3n necesarios para reintentarse. Crea un video nuevo con el mismo tema.')
+    path = PROJECTS / request.channel / request.project
+    if path.exists() and not (path / 'proyecto.json').is_file():
+        raise HTTPException(409, 'El proyecto qued\u00f3 parcialmente creado. Revisa su carpeta antes de reintentar la producci\u00f3n.')
+    try:
+        return jobs.create('new_video', request.channel, request.project,
+                           parameters={'text': text.strip(), 'scenes': scenes, 'duration': duration},
+                           stored_snapshot=snapshot)
+    except LookupError:
+        raise HTTPException(404, 'Channel not found')
+    except ValueError as exc:
+        raise HTTPException(409, str(exc))
+    except sqlite3.IntegrityError:
+        raise HTTPException(409, 'Project already has an active or interrupted job')
+
 def submit(kind, request):
+    if kind == 'recovery' and not (PROJECTS / request.channel / request.project / 'proyecto.json').is_file():
+        return _recover_missing_project(request)
     project = project_path(request.channel, request.project)
     source = getattr(request, 'source', None)
     branding = getattr(request, 'use_channel_branding', False)
@@ -353,7 +388,11 @@ def cancel(job_id: str):
     return result
 @router.post('/jobs/{job_id}/acknowledge-interruption')
 def acknowledge(job_id: str):
-    if not jobs.acknowledge(job_id): raise HTTPException(409, 'Job is not interrupted or its process may still be running')
+    if not jobs.acknowledge(job_id):
+        job = jobs.get(job_id)
+        if job and job['state'] == 'interrupted' and jobs.pid_alive(job['pid']):
+            raise HTTPException(409, 'La producción sigue activa. Espera a que termine o solicita la cancelación.')
+        raise HTTPException(409, 'El trabajo no está interrumpido o ya fue reconocido.')
     return jobs.get(job_id)
 @router.get('/jobs/{job_id}/events')
 def events(job_id: str, after_id: int = 0):

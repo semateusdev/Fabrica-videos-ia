@@ -40,6 +40,79 @@ class BackendTests(unittest.TestCase):
         with self.assertRaises(Exception): jobs.create('recovery', 'timo', 'sample')
         self.assertTrue(jobs.acknowledge(second['id']))
         self.assertEqual(jobs.create('recovery', 'timo', 'sample')['state'], 'queued')
+    def test_restart_adopts_live_worker_instead_of_interrupting(self):
+        job = jobs.create('new_video', 'colombia_antano', 'adopted_live_worker')
+        jobs.update(job['id'], 'running', pid=987654)
+        with patch('backend.jobs.pid_alive', return_value=True), patch('backend.jobs.threading.Thread') as thread:
+            manager = jobs.Manager()
+            manager.start()
+        self.assertEqual(jobs.get(job['id'])['state'], 'running')
+        self.assertEqual(jobs.get(job['id'])['pid'], 987654)
+        thread.assert_called_once()
+        thread.return_value.start.assert_called_once()
+
+    def test_restart_interrupts_job_when_worker_is_not_alive(self):
+        job = jobs.create('new_video', 'colombia_antano', 'adopted_dead_worker')
+        jobs.update(job['id'], 'running', pid=987654)
+        with patch('backend.jobs.pid_alive', return_value=False), patch('backend.jobs.threading.Thread'):
+            jobs.Manager().start()
+        self.assertEqual(jobs.get(job['id'])['state'], 'interrupted')
+
+    def test_recovery_recreates_missing_new_video_project_without_manifest(self):
+        import json
+        from backend import channel_registry
+        channel_registry.initialize()
+        project = 'recover_missing_project'
+        snapshot = {'id':'colombia_antano', 'name':'Colombia de anta\u00f1o', 'revision':7, 'strategy':'direct_t2v'}
+        original = jobs.create('new_video', 'colombia_antano', project,
+                               parameters={'text':'Tema recuperable', 'scenes':3, 'duration':5,
+                                           'channel_snapshot':snapshot})
+        jobs.update(original['id'], 'failed', 'Interrupted; explicit recovery may be requested')
+        with patch('backend.routes.api.PROJECTS', Path(self.temp.name)):
+            response = self.client.post('/api/jobs/recovery',
+                                        json={'channel':'colombia_antano', 'project':project})
+        self.assertEqual(response.status_code, 202)
+        result = response.json()
+        self.assertEqual(result['kind'], 'new_video')
+        self.assertEqual(result['state'], 'queued')
+        params = json.loads(jobs.get(result['id'])['parameters'])
+        self.assertEqual(params['text'], 'Tema recuperable')
+        self.assertEqual(params['scenes'], 3)
+        self.assertEqual(params['duration'], 5)
+        self.assertEqual(params['channel_snapshot'], snapshot)
+        with patch('backend.routes.api.PROJECTS', Path(self.temp.name)):
+            duplicate = self.client.post('/api/jobs/recovery',
+                                         json={'channel':'colombia_antano', 'project':project})
+        self.assertEqual(duplicate.status_code, 409)
+
+    def test_recovery_without_source_parameters_is_explained(self):
+        original = jobs.create('new_video', 'colombia_antano', 'recover_without_parameters')
+        jobs.update(original['id'], 'failed', 'Interrupted')
+        with patch('backend.routes.api.PROJECTS', Path(self.temp.name)):
+            response = self.client.post('/api/jobs/recovery',
+                                        json={'channel':'colombia_antano', 'project':'recover_without_parameters'})
+        self.assertEqual(response.status_code, 409)
+        self.assertIn('no conserva', response.json()['detail'])
+
+    def test_recovery_prefers_existing_project_manifest(self):
+        import json
+        from backend import channel_registry
+        channel_registry.initialize()
+        root = Path(self.temp.name)
+        project = root / 'colombia_antano' / 'existing_project'
+        project.mkdir(parents=True)
+        original_snapshot = {'id':'colombia_antano', 'name':'Colombia de anta\u00f1o', 'revision':1}
+        (project / 'proyecto.json').write_text(json.dumps({'channel_snapshot':original_snapshot}), encoding='utf-8')
+        with patch('backend.routes.api.PROJECTS', root), patch('backend.adapters.projects.PROJECTS', root):
+            response = self.client.post('/api/jobs/recovery',
+                                        json={'channel':'colombia_antano', 'project':'existing_project'})
+        self.assertEqual(response.status_code, 202)
+        result = response.json()
+        self.assertEqual(result['kind'], 'recovery')
+        params = json.loads(jobs.get(result['id'])['parameters'])
+        self.assertEqual(params['project_channel_snapshot'], original_snapshot)
+        self.assertEqual(params['channel_snapshot']['id'], 'colombia_antano')
+
     def test_media_escape(self):
         from backend.adapters.projects import media_path
         with self.assertRaises(Exception): media_path(Path(self.temp.name), '../secret.mp4')
