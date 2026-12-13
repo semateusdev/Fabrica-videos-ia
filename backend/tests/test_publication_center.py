@@ -118,6 +118,22 @@ class PublicationCenterTests(unittest.TestCase):
         publishing.save_settings('sample', model, current['revision'])
         self.assertFalse(publication_center.verify_authorization(item['id']))
 
+    def test_youtube_schedule_maps_review_error_to_spanish(self):
+        make_channel()
+        self.connect_youtube()
+        self.enable(youtube=publishing.PlatformSettings(enabled=True, mode='APPROVAL_REQUIRED', account_id='UC1'))
+        item = publication_center.prepare('sample', 'video', ['youtube'])[0]
+        row = publication_center._execution_row(item['id'])
+        settings = {'revision': row['configuration_revision'], 'audience_classification': 'not_made_for_kids'}
+        with patch('backend.publication_center._ensure_media', return_value={}), \
+             patch('backend.publication_center.publishing.settings_for', return_value=settings), \
+             patch('backend.youtube_upload_service.approve', side_effect=RuntimeError('Publication or destination requires review')):
+            with self.assertRaises(publication_center.PublicationError) as context:
+                publication_center._reserve_youtube(row, 'schedule', None)
+        message = str(context.exception)
+        self.assertIn('Vuelve a preparar la publicación', message)
+        self.assertNotIn('Publication or destination requires review', message)
+
     def test_multiple_platforms_create_independent_records_and_filters(self):
         make_channel()
         self.connect_youtube()
