@@ -181,8 +181,10 @@ def tiktok_attempt(publication_id:str):
 def approve_tiktok_draft(publication_id:str,request:TikTokDraftApproval):
     from backend import tiktok_upload_service,tiktok_upload_state,tiktok_auth,credential_vault
     try:return tiktok_upload_service.approve(publication_id,**request.model_dump())
-    except (tiktok_upload_state.TikTokUploadError,tiktok_auth.TikTokError,credential_vault.VaultError,OSError,ValueError):
-        raise HTTPException(409,'Publication, media or authorization requires review') from None
+    except tiktok_upload_state.TikTokUploadError as exc:
+        raise HTTPException(409,tiktok_upload_service.approval_error(exc)) from None
+    except (tiktok_auth.TikTokError,credential_vault.VaultError,OSError,ValueError):
+        raise HTTPException(409,'No se pudo crear el borrador de TikTok. Revisa la cuenta, los permisos y la verificaci\u00f3n del video.') from None
 
 
 @router.post('/tiktok-attempts/{attempt_id}/{action}')
@@ -192,8 +194,10 @@ def tiktok_upload_action(attempt_id:str,action:Literal['start','send-next','chec
     actions={'start':tiktok_upload_service.start,'send-next':tiktok_upload_service.send_next,
              'check-status':tiktok_upload_service.check_status,'cancel':tiktok_upload_service.cancel}
     try:return actions[action](attempt_id)
-    except (tiktok_upload_state.TikTokUploadError,tiktok_auth.TikTokError,credential_vault.VaultError,PublishingError):
-        raise HTTPException(409,'TikTok action requires review; check its current state') from None
+    except tiktok_upload_state.TikTokUploadError as exc:
+        raise HTTPException(409,tiktok_upload_service.approval_error(exc)) from None
+    except (tiktok_auth.TikTokError,credential_vault.VaultError,PublishingError):
+        raise HTTPException(409,'La acci\u00f3n de TikTok requiere revisi\u00f3n. Consulta el estado del intento antes de continuar.') from None
 
 
 class FacebookReelApproval(BaseModel):
@@ -443,6 +447,28 @@ def send_telegram_proposal(publication_id: str):
     return result
 
 
+@router.post('/publications/{publication_id}/telegram-video')
+def send_telegram_video(publication_id: str):
+    from backend import telegram_publication, telegram_integration
+    try:
+        return telegram_publication.send_video(publication_id)
+    except telegram_publication.TelegramPublicationError as exc:
+        raise HTTPException(409, str(exc)) from None
+    except (telegram_integration.IntegrationError, OSError):
+        raise HTTPException(409, 'Telegram no pudo enviar el video. Revisa la conexi\u00f3n del bot.') from None
+
+
+@router.post('/publications/{publication_id}/telegram-text')
+def send_telegram_text(publication_id: str):
+    from backend import telegram_publication, telegram_integration
+    try:
+        return telegram_publication.send_text(publication_id)
+    except telegram_publication.TelegramPublicationError as exc:
+        raise HTTPException(409, str(exc)) from None
+    except (telegram_integration.IntegrationError, OSError):
+        raise HTTPException(409, 'Telegram no pudo enviar el texto. Revisa la conexi\u00f3n del bot.') from None
+
+
 @router.post('/publications/{publication_id}/cancel-publication')
 def cancel_publication(publication_id: str):
     from backend import publication_center
@@ -494,10 +520,14 @@ def change_youtube_remote_schedule(attempt_id: str, request: RemoteScheduleReque
 
 @router.post('/publications/{publication_id}/youtube-approval', status_code=201)
 def approve_youtube(publication_id: str, request: YouTubeApproval):
-    from backend import youtube_upload_service, youtube_upload_state, publishing_policy
-    try: return youtube_upload_service.approve(publication_id,**request.model_dump())
-    except (youtube_upload_state.AttemptConflict,publishing_policy.PolicyError):
-        raise HTTPException(409, 'Publication or authorization requires review') from None
+    from backend import youtube_upload_service, youtube_upload_state, publishing_policy, publication_center
+    try:
+        publication_center._ensure_media(publication_id)
+        return youtube_upload_service.approve(publication_id,**request.model_dump())
+    except publication_center.PublicationError as exc:
+        raise HTTPException(409, str(exc)) from None
+    except (youtube_upload_state.AttemptConflict,publishing_policy.PolicyError) as exc:
+        raise HTTPException(409, youtube_upload_service.approval_error(exc)) from None
 
 
 @router.post('/youtube-attempts/{attempt_id}/{action}')

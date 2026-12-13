@@ -1,3 +1,12 @@
+# YouTube/TikTok approval repair and Telegram copy delivery - 2026-12-12
+
+- [x] Return specific Spanish YouTube approval errors, including the missing channel audience classification and incomplete media verification, and re-inspect exports whose media report has no checks.
+- [x] Stop comparing the unrelated channel visual revision during TikTok draft authorization while keeping publication revision, settings revision, account, scopes, artifact hash, archive, application revision, media and pause checks.
+- [x] Add separate **Enviar video por Telegram** and **Enviar texto y hashtags por Telegram** actions to the publication center and the TikTok manual fallback.
+- [x] Verify the export hash before video delivery, enforce the 49 MiB Telegram limit, use only the paired private recipient and send title, description and hashtags as an independent plain-text message.
+- [x] Add `POST /api/publishing/publications/{id}/telegram-video` and `POST /api/publishing/publications/{id}/telegram-text`.
+- Evidence: `backend.tests.test_youtube_upload_service backend.tests.test_tiktok_upload_service backend.tests.test_telegram_publication` passed 17 tests; full backend discovery passed 311 tests with only the two expected DPAPI sandbox errors, and `backend.tests.test_telegram_integration` passed 3 tests outside the sandbox; Angular tests passed 43 and the production build succeeded. All provider and Telegram calls were mocked; no real content was published.
+
 # Facebook Reel duration approval repair - 2026-12-12
 
 - [x] Treat the documented 3-90 second Facebook Reels duration range as a passing observable check instead of an ambiguous one.

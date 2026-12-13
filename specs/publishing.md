@@ -27,7 +27,7 @@ Multiple Pages are independent destinations even when they share one Meta applic
 
 ### Authorization and execution
 
-The installed-app OAuth flow requests read access, upload access when enabled, and the management scope `https://www.googleapis.com/auth/youtube.force-ssl` when requested. The returned channel is verified with `channels.list(mine=true)`. A refresh token is stored encrypted. Real-provider validation, test-user status, Google verification and quota behavior remain manual acceptance items.
+The installed-app OAuth flow requests read access, upload access when enabled, and the management scope `https://www.googleapis.com/auth/youtube.force-ssl` when requested. The returned channel is verified with `channels.list(mine=true)`. A refresh token is stored encrypted. Approval failures return a specific Spanish cause, including missing channel audience classification, incomplete media verification, changed metadata and destination review. Real-provider validation, test-user status, Google verification and quota behavior remain manual acceptance items.
 
 ### Authorization request contract
 
@@ -79,7 +79,7 @@ Access and refresh tokens are encrypted with DPAPI. Access tokens are short-live
 
 ### Inbox draft upload
 
-For a TikTok preparation with a selected connected account, the worker checks that the channel revision, platform settings, account, scopes, metadata revision, source hash, derivative relationship and required media checks still match. The observed upload asset is the verified TikTok derivative when one exists, otherwise the original. The API requires files supported by the provider documentation and at least the applicable media checks. The worker also enforces the documented minimum upload size and chunk rules.
+For a TikTok preparation with a selected connected account, the worker checks the publication and attempt revision, publishing settings revision, selected account, scopes, metadata revision, source hash, derivative relationship and required media checks. The unrelated channel visual revision is not part of upload authorization; a real destination, settings or metadata change still requires reauthorization. The observed upload asset is the verified TikTok derivative when one exists, otherwise the original. The API requires files supported by the provider documentation and at least the applicable media checks. The worker also enforces the documented minimum upload size and chunk rules.
 
 The upload starts with `POST /v2/post/publish/inbox/video/init/`, transfers sequential bounded chunks to the returned upload session and polls `POST /v2/post/publish/status/fetch/`. Durable states cover `reserved`, `starting`, `session_ready`, `sending_chunk`, `transferring`, `awaiting_status`, `processing`, `awaiting_user`, `published`, `failed`, `outcome_unknown` and `cancelled`.
 
@@ -114,6 +114,8 @@ When a production completes, each created publication starts with `analysis_stat
 The existing Telegram pairing and verified-recipient checks remain authoritative. When a video is ready, `telegram_publication.propose_video` sends an HTML message with the channel, title, destinations, proposed metadata, recommended times and authorization state, plus an official Bot API inline keyboard: **Autorizar y programar**, **Publicar ahora**, **Seleccionar plataformas**, **Ver video**, **Posponer** and **Rechazar**.
 
 Each message carries an opaque token bound to a persisted proposal and its publication records, expiring after 72 hours. Callbacks are accepted only when the sender and chat match the verified recipient; stale, replayed or unauthorized callbacks are answered and ignored. Every action shows an explicit confirmation step with video, destination accounts, visibility and scheduling intent before `publication_center` is called. Callback processing is idempotent by Telegram callback ID, and the original message is edited with the result. Video preview is offered only on explicit request and only while the file fits Telegram's upload limit; local paths, credentials and tokens are never exposed. The bot uses local long polling (`getUpdates`), so no public hosting is required, and a background manager dispatches the ready outbox and processes updates.
+
+Manual copy delivery is available from the publication center and the TikTok fallback. `POST /api/publishing/publications/{id}/telegram-video` verifies the persisted export hash, sends the exact artifact with `sendVideo` only to the paired private recipient and refuses files above 49 MiB. `POST /api/publishing/publications/{id}/telegram-text` sends title, description and hashtags as an independent plain-text `sendMessage` without `parse_mode`, so the text can be copied without formatting loss; long text is split into bounded chunks. Neither endpoint exposes local paths, credentials or tokens.
 
 Automatic YouTube and Facebook preparation applies deterministic channel days, windows, interval, daily maximum, horizon, pause and account-scoped occupied times. Confirmed provider publication times are preferred over requested times; when absent, the confirmation observation is a conservative boundary. Near-current slots use a local upload path. Later slots use a supported native schedule when available.
 

@@ -1,3 +1,13 @@
+# YouTube/TikTok approval repair and Telegram copy delivery - 2026-12-12
+
+The reported YouTube approval failure now returns the specific persisted gate instead of a generic message. A channel without an audience classification reports that the classification must be defined in Canales - Publicacion before upload, and the media gate re-inspects exports whose stored report has no checks.
+
+The TikTok draft failure came from `_guard` comparing the channel visual revision with the publication configuration revision. A diagnostic publication had channel revision 4 and publication revision 1, so an unrelated channel change blocked the draft. Upload authorization now checks the publication and attempt revision, publishing settings revision, tied account, scopes, artifact hash, archive state, application revision, media checks and pause state; the unrelated visual revision no longer blocks the draft, while real destination, settings or metadata changes still require reauthorization.
+
+The Publicaciones screen and the TikTok manual fallback now expose **Enviar video por Telegram** and **Enviar texto y hashtags por Telegram**. The video is sent only after its export hash is verified and only to the paired private Telegram recipient, under the 49 MiB bot limit. The title, description and hashtags are sent as a separate plain-text message without `parse_mode`, so they can be copied without formatting loss. Both actions use `POST /api/publishing/publications/{id}/telegram-video` and `POST /api/publishing/publications/{id}/telegram-text`; local paths, credentials and tokens are never included.
+
+Evidence: focused YouTube, TikTok and Telegram suites passed 17 tests; full backend discovery now imports `backend.tests` as one suite and passed 311 tests with only the two expected DPAPI sandbox access errors, and `backend.tests.test_telegram_integration` passed 3 tests outside the sandbox; Angular tests passed 17 files / 43 tests and the production build completed with only the pre-existing NG8107 warning. External APIs were mocked. No real video, upload, publication or Telegram message was sent.
+
 # Facebook Reel duration approval repair - 2026-12-12
 
 The reported Facebook authorization failure (No se pudo aprobar) came from the media gate, not from the connected Page or OAuth permissions. The persisted 73-second export had `reel_duration` marked `unknown` because older Meta guidance conflicted at 60 seconds, and approval required every Reel check to be exactly `pass`.

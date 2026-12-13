@@ -88,6 +88,8 @@ export class Api {
   cancelPublication(id:string) { return this.http.post<Publication>(`${this.base}/publishing/publications/${encodeURIComponent(id)}/cancel-publication`,{}); }
   retryPublication(id:string) { return this.http.post<Publication>(`${this.base}/publishing/publications/${encodeURIComponent(id)}/retry-publication`,{confirmed:true}); }
   sendTelegramProposal(id:string) { return this.http.post<{token:string;message_id:number|null}>(`${this.base}/publishing/publications/${encodeURIComponent(id)}/telegram-proposal`,{}); }
+  sendTelegramVideo(id:string) { return this.http.post<{kind:'video';message_id:number}>(`${this.base}/publishing/publications/${encodeURIComponent(id)}/telegram-video`,{}); }
+  sendTelegramText(id:string) { return this.http.post<{kind:'text';message_ids:number[]}>(`${this.base}/publishing/publications/${encodeURIComponent(id)}/telegram-text`,{}); }
   publicationEvents():Observable<PublicationEvent> {
     let cursor:number|null=null;
     return new Observable<PublicationEvent>(subscriber=>{

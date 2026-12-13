@@ -98,3 +98,37 @@ class TelegramPublicationTests(unittest.TestCase):
         updated = publication_center._publication(item['id'])
         self.assertTrue(updated['authorized'])
         self.assertIn(updated['state'], ('scheduled_local', 'awaiting_authorization'))
+
+    def test_video_and_copy_text_are_sent_as_independent_messages(self):
+        item, _ = self.proposal()
+        with patch('backend.telegram_integration._call_upload', return_value={'message_id': 9}) as video, \
+             patch('backend.telegram_integration._call', return_value={'message_id': 10}) as text:
+            video_result = telegram_publication.send_video(item['id'])
+            text_result = telegram_publication.send_text(item['id'])
+        self.assertEqual(video_result, {'kind': 'video', 'message_id': 9})
+        self.assertEqual(text_result, {'kind': 'text', 'message_ids': [10]})
+        self.assertEqual(video.call_args.args[1], 'sendVideo')
+        self.assertEqual(text.call_args.args[1], 'sendMessage')
+        payload = text.call_args.args[2]
+        self.assertIn('T\u00cdTULO', payload['text'])
+        self.assertIn('DESCRIPCI\u00d3N', payload['text'])
+        self.assertIn('HASHTAGS', payload['text'])
+        self.assertNotIn(str(self.projects), payload['text'])
+        self.assertNotIn('parse_mode', payload)
+
+    def test_oversized_video_is_not_sent_to_telegram(self):
+        item, _ = self.proposal()
+        with patch.object(telegram_publication, 'MAX_VIDEO_BYTES', 1), \
+             patch('backend.telegram_integration._call_upload') as video:
+            with self.assertRaises(telegram_publication.TelegramPublicationError):
+                telegram_publication.send_video(item['id'])
+        video.assert_not_called()
+
+    def test_unpaired_recipient_cannot_receive_manual_messages(self):
+        item, _ = self.proposal()
+        with persistence.connect() as db:
+            db.execute('UPDATE telegram_integration SET verified_chat_id=NULL WHERE singleton=1')
+        with patch('backend.telegram_integration._call') as call:
+            with self.assertRaises(telegram_publication.TelegramPublicationError):
+                telegram_publication.send_text(item['id'])
+        call.assert_not_called()

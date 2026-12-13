@@ -687,7 +687,7 @@ def _ensure_media(publication_id):
         report = json.loads(row['media_report']) if row['media_report'] else None
     except ValueError:
         report = None
-    if not report or report.get('artifact_hash') != row['artifact_hash']:
+    if not report or report.get('artifact_hash') != row['artifact_hash'] or not report.get('checks'):
         try:
             publishing_media.inspect(publication_id)
         except Exception as exc:

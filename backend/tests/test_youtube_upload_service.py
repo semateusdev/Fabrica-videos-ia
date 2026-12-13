@@ -89,3 +89,12 @@ class YouTubeUploadServiceTest(unittest.TestCase):
         self.assertEqual(self.adapter.upload_chunk.call_count,1)
         self.adapter.reconcile_upload.return_value=UploadProgress('incomplete',next_offset=0)
         self.assertEqual(self.client.post(action+'reconcile').json()['state'],'session_ready')
+
+    def test_unset_audience_returns_actionable_spanish_error(self):
+        with persistence.connect() as db:
+            row=db.execute('SELECT settings FROM publishing_settings WHERE channel_id=?',('dynamic',)).fetchone()
+            settings=json.loads(row['settings']);settings['audience_classification']='unset'
+            db.execute('UPDATE publishing_settings SET settings=? WHERE channel_id=?',(json.dumps(settings),'dynamic'))
+        response=self.client.post('/api/publishing/publications/p/youtube-approval',json=self.body)
+        self.assertEqual(response.status_code,409)
+        self.assertIn('clasificaci',response.json()['detail'])

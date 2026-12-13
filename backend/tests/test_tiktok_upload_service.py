@@ -100,6 +100,25 @@ class TikTokUploadServiceTest(unittest.TestCase):
         self.assertEqual(self.client.post(action+'start').status_code,409)
         self.adapter.initialize_upload.assert_not_called()
 
+    def test_channel_visual_revision_does_not_block_draft_upload(self):
+        with persistence.connect() as db:
+            db.execute('INSERT INTO channel_revisions VALUES(?,?,?)',('dynamic',4,json.dumps({'name':'Dynamic updated'})))
+            db.execute('UPDATE channels SET revision=4 WHERE id=?',('dynamic',))
+        attempt=self.approve().json()['id'];action='/api/publishing/tiktok-attempts/'+attempt+'/'
+        response=self.client.post(action+'start')
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.json()['state'],'session_ready')
+
+    def test_publishing_settings_revision_change_requires_new_authorization(self):
+        attempt=self.approve().json()['id'];action='/api/publishing/tiktok-attempts/'+attempt+'/'
+        with persistence.connect() as db:
+            row=db.execute('SELECT settings FROM publishing_settings WHERE channel_id=?',('dynamic',)).fetchone()
+            db.execute('UPDATE publishing_settings SET revision=2 WHERE channel_id=?',('dynamic',))
+        response=self.client.post(action+'start')
+        self.assertEqual(response.status_code,409)
+        self.assertIn('configuraci',response.json()['detail'])
+        self.adapter.initialize_upload.assert_not_called()
+
     def test_partial_permissions_keep_account_but_block_upload(self):
         scopes=[scope for scope in tiktok_auth.DEFAULT_SCOPES if scope!=tiktok_auth.UPLOAD_SCOPE]
         with persistence.connect() as db:

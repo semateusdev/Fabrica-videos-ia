@@ -16,6 +16,24 @@ CHUNK=10*1024*1024
 MIN_FILE=5*1024*1024
 REQUIRED_CHECKS=('decode','video_audio','api_container','api_codec','api_frame_rate','api_dimensions','api_duration','api_size')
 
+_APPROVAL_MESSAGES={
+    'Explicit approval is required':'Confirma expl\u00edcitamente el env\u00edo del borrador a TikTok.',
+    'Publication or authorization requires review':'La cuenta, el video o la configuraci\u00f3n de TikTok cambiaron. Vincula la cuenta de nuevo y autoriza.',
+    'TikTok destination is disabled':'Habilita TikTok y selecciona la cuenta de destino en Canales - Publicaci\u00f3n.',
+    'TikTok destination is not enabled':'Habilita TikTok y selecciona la cuenta de destino en Canales - Publicaci\u00f3n.',
+    'TikTok permissions changed':'Vuelve a conectar TikTok y concede video.upload.',
+    'TikTok permissions are incomplete':'Vuelve a conectar TikTok y concede video.upload.',
+    'TikTok media verification requires review':'La verificaci\u00f3n del video no est\u00e1 completa o fall\u00f3. Usa Verificar video antes de crear el borrador.',
+    'Destination or authorization changed':'La configuraci\u00f3n de publicaci\u00f3n cambi\u00f3. Vuelve a autorizar este borrador con la cuenta actual.',
+    'Approved media changed':'El archivo aprobado cambi\u00f3. Vuelve a preparar y autorizar el borrador.',
+    'Metadata requires review':'El t\u00edtulo, la descripci\u00f3n o los hashtags necesitan revisi\u00f3n.',
+    'TikTok writing is paused or requires review':'La escritura de TikTok est\u00e1 pausada o requiere revisi\u00f3n. Revisa Canales - Publicaci\u00f3n.',
+}
+
+
+def approval_error(exc):
+    return _APPROVAL_MESSAGES.get(str(exc),'No se pudo crear el borrador de TikTok. Revisa la cuenta, los permisos y la verificaci\u00f3n del video.')
+
 
 def _metadata(row):
     try:value=json.loads(row['metadata'] or '{}')
@@ -95,7 +113,7 @@ def _guard(attempt,write):
     if (not row or row['channel_id'] is None or row['platform']!='tiktok' or row['artifact_hash']!=attempt['source_hash']
         or row['account_id']!=attempt['account_id'] or row['configuration_revision']!=attempt['configuration_revision']
         or row['settings_revision']!=attempt['configuration_revision'] or row['archived']
-        or row['current_revision']!=row['configuration_revision'] or row['account_state']!='connected'
+        or row['account_state']!='connected'
         or row['app_revision']!=row['account_app_revision']):
         raise tiktok_upload_state.TikTokUploadError('Destination or authorization changed')
     settings=publishing.PublishingSettings.model_validate_json(row['settings'])

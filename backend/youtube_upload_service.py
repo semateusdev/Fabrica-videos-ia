@@ -9,6 +9,27 @@ from backend.publishing_media import digest_file
 from backend.youtube_adapter import YouTubeMetadata
 
 
+_APPROVAL_MESSAGES = {
+    'Explicit approval is required': 'Confirma expl\u00edcitamente la carga de YouTube.',
+    'Publication or destination requires review': 'La cuenta, el video o la configuraci\u00f3n de YouTube cambiaron. Vuelve a preparar la publicaci\u00f3n.',
+    'YouTube upload permission is required': 'Vuelve a conectar YouTube y concede el permiso de carga de videos.',
+    'Channel destination is not enabled': 'Habilita YouTube y selecciona la cuenta de destino en Canales - Publicaci\u00f3n.',
+    'A time zone is required': 'La fecha de programaci\u00f3n debe incluir zona horaria.',
+    'Native publication time requires review': 'La fecha debe estar dentro de la ventana permitida del canal y al menos cinco minutos en el futuro.',
+    'Existing schedule requires review': 'No se pudo comprobar la programaci\u00f3n existente. Revisa las publicaciones programadas del canal.',
+    'Native time conflicts with channel restrictions': 'La hora elegida no respeta la ventana, el intervalo o el l\u00edmite diario del canal.',
+    'Audience classification requires review': 'Define la clasificaci\u00f3n de audiencia del canal en Canales - Publicaci\u00f3n antes de cargar en YouTube.',
+    'Media validation requires review': 'La verificaci\u00f3n del video no est\u00e1 completa o fall\u00f3. Usa Verificar video antes de aprobar la carga.',
+    'Publication metadata requires review': 'El t\u00edtulo, la descripci\u00f3n o los hashtags necesitan revisi\u00f3n.',
+    'Metadata requires review': 'El t\u00edtulo, la descripci\u00f3n o los hashtags necesitan revisi\u00f3n.',
+    'Video integrity changed': 'El archivo del video cambi\u00f3 o no coincide con el export autorizado.',
+}
+
+
+def approval_error(exc):
+    return _APPROVAL_MESSAGES.get(str(exc), 'No se pudo aprobar la carga de YouTube. Revisa la cuenta, los permisos y la configuraci\u00f3n del canal.')
+
+
 @policy.serialize_operation
 def approve(publication_id, *, account_id, artifact_hash, metadata_revision, configuration_revision,
             category_id, privacy, made_for_kids, contains_synthetic_media, publish_at, confirmed, automatic_channel=None):

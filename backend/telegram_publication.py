@@ -4,6 +4,7 @@ Only a verified private recipient may act. Each proposal is bound to persisted
 publication records by an opaque, expiring token. Callbacks are idempotent by
 Telegram update id and two-step confirmation is mandatory before any write.
 """
+import hashlib
 import json
 import os
 import secrets
@@ -148,6 +149,110 @@ def _send(token, text, keyboard):
     if not isinstance(result, dict) or not isinstance(result.get('message_id'), int):
         raise TelegramPublicationError('Telegram no confirmó el mensaje')
     return result
+
+
+def _manual_recipient():
+    row = _row()
+    if not row:
+        raise TelegramPublicationError('Telegram no est\u00e1 configurado')
+    with connect() as db:
+        recipient = db.execute('SELECT verified_chat_id FROM telegram_integration WHERE singleton=1').fetchone()
+    if not recipient or not recipient['verified_chat_id']:
+        raise TelegramPublicationError('Verifica un destinatario de Telegram en Integraciones')
+    return row, str(recipient['verified_chat_id'])
+
+
+def _publication_item(publication_id):
+    item = publication_center._publication(publication_id)
+    if not item:
+        raise TelegramPublicationError('Publicaci\u00f3n no encontrada')
+    return item
+
+
+def _verified_publication_path(item):
+    from backend.adapters.projects import media_path, project_path
+    with connect() as db:
+        row = db.execute('SELECT artifact_path,artifact_hash FROM publications WHERE id=?',
+                         (item['id'],)).fetchone()
+    if not row:
+        raise TelegramPublicationError('Publicaci\u00f3n no encontrada')
+    path = media_path(project_path(item['channel_id'], item['project_id']), row['artifact_path'])
+    if not path.is_file():
+        raise TelegramPublicationError('El video no est\u00e1 disponible')
+    digest = hashlib.sha256()
+    with path.open('rb') as source:
+        for block in iter(lambda: source.read(1024 * 1024), b''):
+            digest.update(block)
+    if not secrets.compare_digest(digest.hexdigest(), row['artifact_hash']):
+        raise TelegramPublicationError('La integridad del video cambi\u00f3; no se envi\u00f3')
+    return path
+
+
+def send_video(publication_id):
+    """Send the exact verified export to the paired Telegram chat."""
+    row, chat_id = _manual_recipient()
+    item = _publication_item(publication_id)
+    path = _verified_publication_path(item)
+    if path.stat().st_size > MAX_VIDEO_BYTES:
+        raise TelegramPublicationError('El video supera el l\u00edmite de Telegram; desc\u00e1rgalo desde la aplicaci\u00f3n')
+    metadata = item.get('metadata') or {}
+    title = _clip(metadata.get('title') or item['project_id'], 120)
+    result = telegram._call_upload(credential_vault.unprotect(row['token_cipher']), 'sendVideo',
+                                   {'chat_id': chat_id, 'caption': 'Video verificado: ' + title,
+                                    'supports_streaming': 'true'}, str(path))
+    if not isinstance(result, dict) or not isinstance(result.get('message_id'), int):
+        raise TelegramPublicationError('Telegram no confirm\u00f3 el env\u00edo del video')
+    return {'kind': 'video', 'message_id': result['message_id']}
+
+
+def _publication_text(item):
+    metadata = item.get('metadata') or {}
+    title = str(metadata.get('title') or item['project_id'])
+    description = str(metadata.get('description') or 'Sin descripci\u00f3n')
+    hashtags = metadata.get('hashtags') or []
+    tags = ' '.join(str(tag) for tag in hashtags if str(tag).strip()) or 'Sin hashtags'
+    destination = item.get('destination_name') or item.get('account_id') or 'Sin cuenta'
+    platform = item.get('platform_label') or item.get('platform') or ''
+    return '\n\n'.join([
+        'TEXTO PARA COPIAR \u00b7 ' + str(platform),
+        'Canal: ' + str(item['channel_id']) + '\nCuenta: ' + str(destination),
+        'T\u00cdTULO\n' + title,
+        'DESCRIPCI\u00d3N\n' + description,
+        'HASHTAGS\n' + tags,
+    ])
+
+
+def _text_chunks(text, limit=4000):
+    chunks = []
+    current = ''
+    for block in text.split('\n\n'):
+        candidate = block if not current else current + '\n\n' + block
+        if len(candidate) <= limit:
+            current = candidate
+            continue
+        if current:
+            chunks.append(current)
+        while len(block) > limit:
+            chunks.append(block[:limit])
+            block = block[limit:]
+        current = block
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def send_text(publication_id):
+    """Send a separate plain-text message for easy copy and paste."""
+    row, chat_id = _manual_recipient()
+    item = _publication_item(publication_id)
+    ids = []
+    for chunk in _text_chunks(_publication_text(item)):
+        result = telegram._call(credential_vault.unprotect(row['token_cipher']), 'sendMessage', {
+            'chat_id': chat_id, 'text': chunk, 'disable_web_page_preview': True})
+        if not isinstance(result, dict) or not isinstance(result.get('message_id'), int):
+            raise TelegramPublicationError('Telegram no confirm\u00f3 el env\u00edo del texto')
+        ids.append(result['message_id'])
+    return {'kind': 'text', 'message_ids': ids}
 
 
 # ---------------------------------------------------------------------------
