@@ -34,7 +34,24 @@ _APPROVAL_MESSAGES = (
     ('Attempt already exists', 'Ya existe un intento para esta publicacion.'),
     ('Explicit approval is required', 'Confirma explicitamente la autorizacion.'),
     ('Publishing is paused', 'Las publicaciones estan en pausa.'),
+    ('Channel configuration changed', 'La configuracion del canal cambio; actualiza la vista y autoriza de nuevo.'),
+    ('Destination is disabled', 'Facebook no esta habilitado como destino en la configuracion del canal.'),
+    ('Automatic Page authorization changed', 'La autorizacion automatica de la pagina cambio; revisa la configuracion del canal.'),
+    ('Stored publication time requires review', 'Hay una publicacion anterior con una fecha invalida; revisa las programadas.'),
+    ('Invalid publication state', 'El estado de publicacion no permite programar en Facebook.'),
+    ('Page permissions changed', 'Meta retiro permisos de la pagina; vuelve a conectar Facebook.'),
+    ('Page access changed', 'El acceso a la pagina cambio; vuelve a conectar Facebook.'),
+    ('Page task or identity changed', 'La identidad o las tareas de la pagina cambiaron; vuelve a conectar Facebook.'),
+    ('Meta Page identity did not match', 'Meta no pudo confirmar la identidad de la pagina; vuelve a conectar Facebook.'),
+    ('Page authorization is unavailable', 'La autorizacion de la pagina no esta disponible; vuelve a conectar Facebook.'),
+    ('Meta App credentials are unavailable', 'Faltan las credenciales de la aplicacion de Meta para esta pagina.'),
+    ('The Page access token has expired', 'El token de la pagina expiro; vuelve a conectar Facebook.'),
+    ('Meta data access has expired', 'El acceso a datos de Meta expiro; vuelve a conectar Facebook.'),
+    ('Meta request failed', 'Meta no respondio; reintenta en unos minutos.'),
+    ('Meta could not verify this request', 'Meta no pudo verificar la solicitud; reintenta en unos minutos.'),
 )
+
+APPROVAL_FALLBACK = 'Revisa la pagina, sus permisos, la fecha y la verificacion del video.'
 
 
 def approval_error(exc):
@@ -42,7 +59,7 @@ def approval_error(exc):
     for prefix, message in _APPROVAL_MESSAGES:
         if text.startswith(prefix):
             return message
-    return 'Revisa la pagina, sus permisos, la fecha y la verificacion del video.'
+    return APPROVAL_FALLBACK
 
 
 def initialize():

@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from backend import channel_registry, persistence, publication_center, publishing
+from backend import channel_registry, facebook_reels, persistence, publication_center, publishing
 from backend.main import app
 
 
@@ -263,6 +263,30 @@ class PublicationCenterTests(unittest.TestCase):
         with persistence.connect() as db:
             state = db.execute('SELECT state FROM publications WHERE id=?', (item['id'],)).fetchone()[0]
         self.assertEqual(state, 'awaiting_authorization')
+
+    def test_facebook_reservation_retries_an_unexpected_failure_once(self):
+        row = {'id': 'pub', 'account_id': 'page', 'artifact_hash': 'hash', 'metadata_revision': 1,
+               'configuration_revision': 1, 'publication_visibility': 'public'}
+        attempt = {'id': 'attempt-1'}
+        with patch('backend.publication_center._ensure_media'), \
+             patch('backend.facebook_reels.approve', side_effect=[RuntimeError('database is locked'), attempt]) as approve, \
+             patch('backend.facebook_reels.for_publication', return_value=None), \
+             patch('backend.publication_center.time.sleep'):
+            result = publication_center._reserve_facebook(
+                row, 'schedule', datetime.now(timezone.utc) + timedelta(days=1))
+        self.assertEqual(result, attempt)
+        self.assertEqual(approve.call_count, 2)
+
+    def test_facebook_reservation_does_not_retry_a_known_rejection(self):
+        row = {'id': 'pub', 'account_id': 'page', 'artifact_hash': 'hash', 'metadata_revision': 1,
+               'configuration_revision': 1, 'publication_visibility': 'public'}
+        with patch('backend.publication_center._ensure_media'), \
+             patch('backend.facebook_reels.approve', side_effect=facebook_reels.ReelError('Scheduled time is outside Meta limits')) as approve:
+            with self.assertRaises(publication_center.PublicationError) as raised:
+                publication_center._reserve_facebook(
+                    row, 'schedule', datetime.now(timezone.utc) + timedelta(days=1))
+        self.assertIn('entre 10 minutos y 29 dias', str(raised.exception))
+        self.assertEqual(approve.call_count, 1)
 
     def test_destinations_report_ready_and_reasons(self):
         make_channel()

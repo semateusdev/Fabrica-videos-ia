@@ -6,7 +6,9 @@ persisted authorization bound to an immutable snapshot.
 """
 import hashlib
 import json
+import logging
 import threading
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -15,6 +17,8 @@ from backend.adapters.projects import project_path
 from backend.config import PROJECTS
 from backend.events import now
 from backend.persistence import connect
+
+_LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = ('youtube', 'facebook', 'tiktok')
 STATE_LABELS = {
@@ -762,15 +766,37 @@ def _reserve_youtube(row, mode, publish_at):
 def _reserve_facebook(row, mode, publish_at):
     from backend import facebook_reels
     _ensure_media(row['id'])
-    try:
+    def approve():
         return facebook_reels.approve(
             row['id'], account_id=row['account_id'], artifact_hash=row['artifact_hash'],
             metadata_revision=row['metadata_revision'], configuration_revision=row['configuration_revision'],
             is_ai_generated=True,
             video_state='SCHEDULED' if publish_at else ('DRAFT' if (row['publication_visibility'] or 'public') == 'private' else 'PUBLISHED'),
             scheduled_publish_time=publish_at if publish_at else None, confirmed=True)
+    try:
+        return approve()
     except Exception as exc:
-        raise PublicationError(f'Facebook: {facebook_reels.approval_error(exc)}') from None
+        mapped = facebook_reels.approval_error(exc)
+        retryable = mapped == facebook_reels.APPROVAL_FALLBACK or bool(getattr(exc, 'temporary', False))
+        _LOGGER.warning('Facebook approval failed for publication %s (%s): %s',
+                        row['id'], type(exc).__name__, exc)
+        if not retryable:
+            raise PublicationError(f'Facebook: {mapped}') from None
+        # Approval only validates and reserves a local attempt. A single retry
+        # is safe for transient Meta or SQLite failures and cannot duplicate a
+        # remote publication.
+        try:
+            existing = facebook_reels.for_publication(row['id'])
+        except Exception:
+            existing = None
+        if existing:
+            return existing
+        time.sleep(0.5)
+        try:
+            return approve()
+        except Exception as retry_exc:
+            _LOGGER.exception('Facebook approval retry failed for publication %s', row['id'])
+            raise PublicationError(f'Facebook: {facebook_reels.approval_error(retry_exc)}') from None
 
 
 def _reserve_tiktok(row):
