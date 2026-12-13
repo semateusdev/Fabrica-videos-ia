@@ -40,7 +40,9 @@ class PublishingMediaTest(unittest.TestCase):
             self.assertEqual(checks[code],'pass')
         self.assertFalse(report['platform_confirmed'])
         self.info['format']['duration']='75'
-        self.assertEqual(self.statuses(evaluate('facebook',self.info,1000,'pass'))['reel_duration'],'unknown')
+        self.assertEqual(self.statuses(evaluate('facebook',self.info,1000,'pass'))['reel_duration'],'pass')
+        self.info['format']['duration']='2'
+        self.assertEqual(self.statuses(evaluate('facebook',self.info,1000,'pass'))['reel_duration'],'fail')
         self.info['format']['duration']='91';self.info['streams'][0]['avg_frame_rate']='20/1'
         checks=self.statuses(evaluate('facebook',self.info,1000,'pass'))
         self.assertEqual(checks['reel_duration'],'fail');self.assertEqual(checks['reel_frame_rate'],'fail')

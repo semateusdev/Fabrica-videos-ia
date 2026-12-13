@@ -1,3 +1,25 @@
+# Facebook Reel duration approval repair - 2026-12-12
+
+The reported Facebook authorization failure (No se pudo aprobar) came from the media gate, not from the connected Page or OAuth permissions. The persisted 73-second export had `reel_duration` marked `unknown` because older Meta guidance conflicted at 60 seconds, and approval required every Reel check to be exactly `pass`.
+
+The evaluator now treats the documented 3-90 second Reels range as `pass` and rejects only durations outside it. Approval also accepts a legacy `unknown` duration when the measured value is inside 3-90 seconds, so existing publications do not need a new inspection. Approval route errors now return specific Spanish details, and the Facebook scheduling input uses the channel time zone instead of a hard-coded UTC label.
+
+Evidence: focused publication suites passed 75 tests; full backend discovery passed 293 tests with only the two expected DPAPI sandbox access errors; `npm.cmd run test` passed 43 tests and `npm.cmd run build` completed production output with only the pre-existing `NG8107` warning. No Facebook request, upload or publication was made.
+
+# Colombia period-year audit and UI diagnostics - 2026-12-12
+
+The Colombia prompt audit now accepts any explicit year from 1 through 9999 as a period, while avoiding durations, resolutions and other numeric measurements. The creative validation error is surfaced in the UI with the affected scene detail and an explicit note that no video was generated. Existing projects and media were not modified, and no backups were created.
+
+Evidence: `.venv-lora\\Scripts\\python.exe -m unittest tests.test_colombia_creative -q` passed 5 tests; `tests.test_historical_topic_pipeline tests.test_dynamic_topic_pipeline` passed 21; `backend.tests.test_backend` passed 11. The existing cinematic prompt traces for `cuando_bogota_tenia_tranvias_tirados_por_mulas_1884` now pass the audit for all 7 scenes. `npm.cmd run test -- --include=src/app/features/production.spec.ts` passed 3 tests outside the sandbox. No inference, paid request, model download or source-media change was made.
+
+Backups: none, per user instruction.
+
+# Desktop launcher - 2026-12-12
+
+Added `desktop/launcher`, a native .NET Framework WinForms launcher compiled to `Fabrica de Videos.exe`. It locates the project from the executable, reuses healthy local services, or starts `uvicorn backend.main:app` on `127.0.0.1:8765` and Angular on `127.0.0.1:4200` through hidden wrappers in `%TEMP%\FabricaVideos`. It waits up to 150 seconds for both endpoints, then reuses a running ComfyUI or calls the existing local start endpoint for the Comfy Desktop installation and waits up to 180 seconds for `/system_stats` to report devices. If ComfyUI cannot start, the browser still opens with a visible pending warning. It exposes Spanish status/error messages and log access, and offers an explicit stop action. Closing the launcher leaves the services active; stopping kills only services started by that launcher, including the actual process listening on each port. It does not start Ollama, download models, submit inference or paid requests, or alter projects, media or audit data.
+
+Evidence: `powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\launcher\build.ps1` compiled the executable. `Fabrica de Videos.exe --check --result ...` exited `0` with `OK C:\Users\smate\Comfy-auto`. The first smoke test inside the sandbox failed because Angular could not read `src/main.ts`; the real smoke test outside the sandbox exited `0` with both web endpoints. A real UI smoke with `--no-browser` opened window `Fábrica de Videos`, reached both endpoints, and closed the launcher window. The updated smoke reused the already-running backend, Angular and ComfyUI (`reused=True`, `comfy=ready`) and left ComfyUI available. A cold ComfyUI start was not exercised because the existing ComfyUI instance had an active running production; the launcher uses the backend's existing bounded start endpoint and does not kill reused ComfyUI. The frontend build emitted only the pre-existing `NG8107` warning in `home.ts`. No inference, paid request, model download or source-media change was made. New source files are under `desktop/launcher`.
+
 # Tailscale access - 2026-12-09
 
 Added an explicit Tailscale mode without changing normal local use. `start-tailscale.ps1` detects the local `100.64.0.0/10` address, starts or reuses a `backend.lan_gateway` bound only to that interface, allows explicit Tailscale IP and MagicDNS origins/hosts, keeps FastAPI on `127.0.0.1:8765`, and starts Angular on the Tailscale interface at the first free port from 4201. `backend.lan_gateway` now supports `--frontend-origin`, `--allowed-host`, `--tailscale` and multiple origins while preserving the default LAN behavior. `angular.json` allows MagicDNS `*.ts.net` dev-server hosts and the frontend adds `start:tailscale`. Local `start-local.ps1` and `npm start` remain unchanged. This mode adds no application authentication or TLS; access depends on tailnet membership and Tailscale ACLs.

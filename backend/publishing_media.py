@@ -14,6 +14,34 @@ from backend.persistence import connect
 class MediaValidationError(ValueError):
     pass
 
+FACEBOOK_REEL_MIN_SECONDS = 3
+FACEBOOK_REEL_MAX_SECONDS = 90
+FACEBOOK_REEL_REQUIRED_CHECKS = (
+    'decode', 'video_audio', 'reel_dimensions', 'reel_aspect',
+    'reel_duration', 'reel_frame_rate', 'reel_codec')
+
+
+def facebook_reels_ready(report, artifact_hash):
+    # Upstream Meta guidance differs between 3-90 and 4-60 seconds. A stale
+    # unknown duration is acceptable only when the measured value is inside
+    # the documented 3-90 second Reels range.
+    if not isinstance(report, dict) or report.get('artifact_hash') != artifact_hash:
+        return False
+    checks = {item.get('code'): item.get('status') for item in report.get('checks', [])
+              if isinstance(item, dict)}
+    if any(checks.get(code) != 'pass' for code in FACEBOOK_REEL_REQUIRED_CHECKS
+           if code != 'reel_duration'):
+        return False
+    status = checks.get('reel_duration')
+    if status == 'pass':
+        return True
+    if status != 'unknown':
+        return False
+    duration = (report.get('observed') or {}).get('duration_seconds')
+    return (isinstance(duration, (int, float)) and not isinstance(duration, bool)
+            and math.isfinite(duration)
+            and FACEBOOK_REEL_MIN_SECONDS <= duration <= FACEBOOK_REEL_MAX_SECONDS)
+
 
 def digest_file(path):
     digest = hashlib.sha256()
@@ -71,9 +99,9 @@ def evaluate(platform, info, size, decode):
             'Facebook indica al menos 540 × 960 píxeles para Reels.')
         add('reel_aspect','unknown' if aspect is None else 'pass' if abs(aspect-(9/16))<0.001 else 'fail',
             'La guía de Facebook indica una relación vertical 9:16.')
-        duration_status='unknown' if duration is None else 'pass' if 4<=duration<=60 else 'unknown' if 3<=duration<=90 else 'fail'
+        duration_status='unknown' if duration is None else 'pass' if FACEBOOK_REEL_MIN_SECONDS<=duration<=FACEBOOK_REEL_MAX_SECONDS else 'fail'
         add('reel_duration',duration_status,
-            'Las fuentes de Meta difieren: la guía indica 3–90 segundos y su colección 4–60; fuera del intervalo común requiere revisión.')
+            'Las fuentes de Meta difieren; Meta acepta Reels de 3 a 90 segundos y los l?mites por cuenta los confirma Meta.')
         add('reel_frame_rate','unknown' if frame_rate is None else 'pass' if 24<=frame_rate<=60 else 'fail',
             'La guía de Reels indica de 24 a 60 fotogramas por segundo.')
         codec=video.get('codec_name')
@@ -120,3 +148,4 @@ def inspect(publication_id):
             (json.dumps(report, ensure_ascii=False), publication_id, row['artifact_hash'])).rowcount
     if not changed: raise MediaValidationError('Publication changed during verification')
     return report
+    'decode', 'video_audio', 'reel_dimensions', 'reel_aspect',

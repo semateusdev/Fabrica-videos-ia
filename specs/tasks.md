@@ -1,3 +1,17 @@
+# Facebook Reel duration approval repair - 2026-12-12
+
+- [x] Treat the documented 3-90 second Facebook Reels duration range as a passing observable check instead of an ambiguous one.
+- [x] Accept legacy `unknown` Reel duration reports only when the measured duration is inside 3-90 seconds.
+- [x] Return specific Spanish approval errors instead of a generic fallback.
+- [x] Interpret the Facebook schedule input in the channel time zone rather than a hard-coded UTC label.
+- Evidence: focused publication suites passed 75 tests; full backend discovery passed 293 with only two expected DPAPI sandbox errors; Angular tests passed 43 and the production build completed with only the pre-existing NG8107 warning. The reproduced cause was a 73-second persisted export marked `reel_duration: unknown` by the old 4-60 second rule. No Facebook request, upload or publication was made.
+
+# Colombia period-year audit and UI diagnostics - 2026-12-12
+
+- [x] Accept explicit years from 1 through 9999 as valid Colombia period anchors without treating durations, resolutions or measurements as dates.
+- [x] Surface creative validation failures in Produccion with the affected scene detail and a clear statement that no video was generated.
+- Evidence: `tests.test_colombia_creative` passed 5; `tests.test_historical_topic_pipeline tests.test_dynamic_topic_pipeline` passed 21; `backend.tests.test_backend` passed 11; frontend `production.spec.ts` passed 3 outside the sandbox. Both existing prompt traces for `cuando_bogota_tenia_tranvias_tirados_por_mulas_1884` pass the audit for all 7 scenes. No inference, paid request, model download, media change or backup was made.
+
 # Tailscale access - 2026-12-09
 
 - [x] Add a Tailscale-only launcher that keeps the local launcher unchanged, binds the gateway to the `100.64.0.0/10` interface, accepts explicit IP/MagicDNS origins and hosts, and starts Angular on the Tailscale address.
@@ -343,3 +357,12 @@ Chart axis unit now occupies its own line inside the chart container, avoiding o
 - [x] Darken the background aurora, grid and glow opacity.
 - [x] Remove the dashed circle and its animation from the queued-job donut.
 - Evidence: `postcss.parse()` passed (`CSS parse OK`) and TypeScript syntax validation passed for `home.ts` and `production.ts`. No browser screenshots, browser tests, build or unit-test run was performed per user request. Pre-change backup: `frontend_backup_motion6_20261209`.
+
+# Desktop launcher - 2026-12-12
+
+- [x] Add a native desktop launcher that finds the project root and reuses or starts the local backend and Angular interface.
+- [x] Wait for both HTTP endpoints before opening the browser, then reuse or start ComfyUI and wait until its system stats report devices.
+- [x] Open the interface with an explicit pending warning if ComfyUI cannot start, with Spanish progress and failure messages.
+- [x] Keep services active when the launcher closes, with an explicit stop action that also terminates the actual port listeners.
+- [x] Keep runtime wrappers and logs outside the repository under `%TEMP%\FabricaVideos`.
+- Evidence: build script compiled `Fabrica de Videos.exe`; `--check` exited `0`; the real `--smoke` test outside the sandbox exited `0` and left owned backend/Angular listeners closed. A real UI smoke with `--no-browser` opened window `Fábrica de Videos`, reached both endpoints, and closed the launcher window. The updated smoke reused running services and ComfyUI (`reused=True`, `comfy=ready`) without stopping ComfyUI. A cold ComfyUI start was not exercised because an active production was running. The sandboxed Angular build failure was environmental. No inference, paid request, model download or source-media change was made.

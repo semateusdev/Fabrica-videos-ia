@@ -56,6 +56,26 @@ class FacebookReelsTest(unittest.TestCase):
         response=self.client.post('/api/publishing/publications/p/facebook-approval',json=self.body)
         self.assertEqual(response.status_code,201);return response.json()['id']
 
+    def test_legacy_unknown_reel_duration_inside_documented_range_is_accepted(self):
+        with persistence.connect() as db:
+            report=json.loads(db.execute("SELECT media_report FROM publications WHERE id='p'").fetchone()[0])
+            for check in report['checks']:
+                if check['code']=='reel_duration': check['status']='unknown'
+            report['observed']={'duration_seconds':73.0}
+            db.execute("UPDATE publications SET media_report=? WHERE id='p'",(json.dumps(report),))
+        self.approve()
+
+    def test_unknown_reel_duration_outside_documented_range_is_rejected(self):
+        with persistence.connect() as db:
+            report=json.loads(db.execute("SELECT media_report FROM publications WHERE id='p'").fetchone()[0])
+            for check in report['checks']:
+                if check['code']=='reel_duration': check['status']='unknown'
+            report['observed']={'duration_seconds':120.0}
+            db.execute("UPDATE publications SET media_report=? WHERE id='p'",(json.dumps(report),))
+        response=self.client.post('/api/publishing/publications/p/facebook-approval',json=self.body)
+        self.assertEqual(response.status_code,409)
+        self.assertIn('verificacion',response.json()['detail'])
+
     def test_explicit_page_approval_pause_and_confirmed_publication(self):
         url='/api/publishing/publications/p/facebook-approval'
         self.assertEqual(self.client.post(url,json={**self.body,'confirmed':False}).status_code,409)

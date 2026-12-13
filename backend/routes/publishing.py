@@ -229,8 +229,10 @@ def cancel_facebook_automatic(publication_id:str):
 def approve_facebook_reel(publication_id:str,request:FacebookReelApproval):
     from backend import facebook_reels, facebook_auth, credential_vault
     try: return facebook_reels.approve(publication_id,**request.model_dump())
-    except (facebook_reels.ReelError,facebook_auth.FacebookError,credential_vault.VaultError,OSError,ValueError):
-        raise HTTPException(409,'Publication or authorization requires review') from None
+    except facebook_reels.ReelError as exc:
+        raise HTTPException(409,facebook_reels.approval_error(exc)) from None
+    except (facebook_auth.FacebookError,credential_vault.VaultError,OSError,ValueError):
+        raise HTTPException(409,'La conexion con Facebook requiere revision; revisa la pagina y sus permisos.') from None
 
 
 @router.post('/facebook-attempts/{attempt_id}/{action}')

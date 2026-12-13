@@ -11,10 +11,38 @@ from backend.events import now
 from backend.facebook_reels_adapter import FacebookReelsAdapter
 from backend.persistence import connect
 from backend.publishing_adapters import PublishingError
-from backend.publishing_media import digest_file
+from backend.publishing_media import digest_file, facebook_reels_ready
 
 
 class ReelError(ValueError): pass
+
+
+_APPROVAL_MESSAGES = (
+    ('Scheduled time is outside Meta limits',
+     'La fecha debe estar entre 10 minutos y 29 dias en el futuro.'),
+    ('Scheduled time conflicts with channel restrictions',
+     'La fecha debe estar dentro de las ventanas horarias y el intervalo permitido del canal.'),
+    ('Media requires review',
+     'La verificacion del video no esta completa o el archivo no cumple los requisitos de Facebook Reels.'),
+    ('Video integrity changed', 'El archivo exportado cambio o no coincide con la verificacion.'),
+    ('Metadata requires review', 'Revisa el titulo, la descripcion y los hashtags antes de autorizar.'),
+    ('Caption is too long', 'La descripcion con hashtags supera el limite de Facebook.'),
+    ('Publication changed', 'La publicacion cambio; actualiza la vista y autoriza de nuevo.'),
+    ('Publication or destination changed', 'El destino o el video cambiaron; actualiza la vista.'),
+    ('Page requires authorization', 'La pagina requiere autorizacion; vuelve a conectar Facebook.'),
+    ('Page is not enabled', 'La pagina no esta habilitada como destino en la configuracion del canal.'),
+    ('Attempt already exists', 'Ya existe un intento para esta publicacion.'),
+    ('Explicit approval is required', 'Confirma explicitamente la autorizacion.'),
+    ('Publishing is paused', 'Las publicaciones estan en pausa.'),
+)
+
+
+def approval_error(exc):
+    text = str(exc)
+    for prefix, message in _APPROVAL_MESSAGES:
+        if text.startswith(prefix):
+            return message
+    return 'Revisa la pagina, sus permisos, la fecha y la verificacion del video.'
 
 
 def initialize():
@@ -105,8 +133,7 @@ def _page_token(row,write):
             or marker['account_id']!=row['account_id'] or authorization['account_id']!=row['account_id']):
             raise ReelError('Automatic Page authorization changed')
         report=json.loads(row['media_report'] or '{}');checks={c['code']:c['status'] for c in report.get('checks',[])}
-        if report.get('artifact_hash')!=row['artifact_hash'] or any(checks.get(x)!='pass' for x in
-            ('decode','video_audio','reel_dimensions','reel_aspect','reel_duration','reel_frame_rate','reel_codec')):
+        if not facebook_reels_ready(report,row['artifact_hash']):
             raise ReelError('Media requires review')
     facebook_auth.validate(row['account_id'])
     with connect() as db:
@@ -145,8 +172,7 @@ def approve(publication_id,account_id,artifact_hash,metadata_revision,configurat
         if slot>current+timedelta(days=settings.horizon_days) or publishing.choose_time(settings,slot,occupied)!=slot:
             raise ReelError('Scheduled time conflicts with channel restrictions')
     report=json.loads(p['media_report'] or '{}');checks={c['code']:c['status'] for c in report.get('checks',[])}
-    if report.get('artifact_hash')!=artifact_hash or any(checks.get(x)!='pass' for x in
-        ('decode','video_audio','reel_dimensions','reel_aspect','reel_duration','reel_frame_rate','reel_codec')):
+    if not facebook_reels_ready(report,artifact_hash):
         raise ReelError('Media requires review')
     metadata=json.loads(p['metadata'] or '{}');title=metadata.get('title');description=metadata.get('description');tags=metadata.get('hashtags')
     if (not isinstance(title,str) or not title.strip() or len(title)>100 or not isinstance(description,str) or len(description)>5000
