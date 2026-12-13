@@ -2,6 +2,7 @@
 import json
 import secrets
 from datetime import datetime, timedelta, timezone
+from pydantic import ValidationError
 from backend import publishing, publishing_policy as policy, youtube_auth, youtube_upload_engine as engine, youtube_upload_state as attempts
 from backend.adapters.projects import media_path, project_path
 from backend.persistence import connect
@@ -21,9 +22,27 @@ _APPROVAL_MESSAGES = {
     'Audience classification requires review': 'Define la clasificaci\u00f3n de audiencia del canal en Canales - Publicaci\u00f3n antes de cargar en YouTube.',
     'Media validation requires review': 'La verificaci\u00f3n del video no est\u00e1 completa o fall\u00f3. Usa Verificar video antes de aprobar la carga.',
     'Publication metadata requires review': 'El t\u00edtulo, la descripci\u00f3n o los hashtags necesitan revisi\u00f3n.',
-    'Metadata requires review': 'El t\u00edtulo, la descripci\u00f3n o los hashtags necesitan revisi\u00f3n.',
+    'Metadata requires review': 'Revisa los hashtags: cada uno debe comenzar con #.',
+    'YouTube title requires review': 'El t\u00edtulo de YouTube debe tener entre 1 y 100 caracteres y no puede incluir < ni >.',
+    'YouTube description requires review': 'La descripci\u00f3n de YouTube no puede superar 5000 caracteres.',
+    'YouTube hashtags requires review': 'Revisa los hashtags: no pueden estar vac\u00edos, contener < ni >, ni superar 500 caracteres en total.',
+    'YouTube schedule requires review': 'Para programar en YouTube la fecha debe ser futura; la carga se mantiene privada hasta ese momento.',
     'Video integrity changed': 'El archivo del video cambi\u00f3 o no coincide con el export autorizado.',
 }
+
+
+def metadata_error(exc):
+    fields = {str(item.get('loc', [''])[0]) for item in exc.errors() if item.get('loc')}
+    messages = ' '.join(str(item.get('msg', '')) for item in exc.errors()).lower()
+    if 'title' in fields:
+        return 'YouTube title requires review'
+    if 'tags' in fields:
+        return 'YouTube hashtags requires review'
+    if 'description' in fields:
+        return 'YouTube description requires review'
+    if 'publish_at' in fields or 'scheduled video' in messages:
+        return 'YouTube schedule requires review'
+    return 'Publication metadata requires review'
 
 
 def approval_error(exc):
@@ -34,6 +53,9 @@ def approval_error(exc):
 def approve(publication_id, *, account_id, artifact_hash, metadata_revision, configuration_revision,
             category_id, privacy, made_for_kids, contains_synthetic_media, publish_at, confirmed, automatic_channel=None):
     if confirmed is not True: raise policy.PolicyError('Explicit approval is required')
+    if publish_at is not None:
+        # YouTube requires private visibility whenever publishAt is present.
+        privacy = 'private'
     publishing.initialize();youtube_auth.initialize();policy.initialize()
     from backend import publishing_scheduler
     publishing_scheduler.initialize()
@@ -86,6 +108,7 @@ def approve(publication_id, *, account_id, artifact_hash, metadata_revision, con
             'tags':[tag[1:] for tag in tags], 'category_id':category_id,'privacy':privacy,
             'made_for_kids':made_for_kids,'contains_synthetic_media':contains_synthetic_media,'publish_at':publish_at})
     except policy.PolicyError: raise
+    except ValidationError as exc: raise policy.PolicyError(metadata_error(exc)) from None
     except Exception: raise policy.PolicyError('Publication metadata requires review') from None
     path=media_path(project_path(row['channel_id'],row['project_id']),row['artifact_path'])
     if not secrets.compare_digest(digest_file(path),artifact_hash): raise policy.PolicyError('Video integrity changed')

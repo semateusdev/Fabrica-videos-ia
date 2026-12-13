@@ -350,6 +350,10 @@ class PublicationCenterTests(unittest.TestCase):
              patch('backend.youtube_upload_service.approve', return_value={'id': 'youtube-attempt'}) as youtube_approve:
             self.assertEqual(publication_center._reserve_youtube(youtube_row, 'schedule', None), {'id': 'youtube-attempt'})
             self.assertEqual(youtube_approve.call_args.kwargs['privacy'], 'public')
+            from datetime import datetime, timedelta, timezone
+            when = datetime.now(timezone.utc) + timedelta(days=1)
+            self.assertEqual(publication_center._reserve_youtube(youtube_row, 'schedule', when), {'id': 'youtube-attempt'})
+            self.assertEqual(youtube_approve.call_args.kwargs['privacy'], 'private')
         with patch.object(publication_center, '_ensure_media', return_value={}), \
              patch('backend.facebook_reels.approve', return_value={'id': 'facebook-attempt'}) as facebook_approve:
             self.assertEqual(publication_center._reserve_facebook(facebook_row, 'schedule', None), {'id': 'facebook-attempt'})

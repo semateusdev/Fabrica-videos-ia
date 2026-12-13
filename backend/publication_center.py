@@ -729,6 +729,10 @@ def _reserve_youtube(row, mode, publish_at):
     privacy = row['publication_visibility'] or 'public'
     if privacy not in ('public', 'unlisted', 'private'):
         privacy = 'public'
+    if publish_at is not None:
+        # YouTube only accepts publishAt together with private visibility.
+        # The video becomes public/unlisted at the scheduled instant.
+        privacy = 'private'
     with connect() as db:
         channel = db.execute('''SELECT r.config FROM channels c JOIN channel_revisions r
             ON r.channel_id=c.id AND r.revision=c.revision WHERE c.id=?''', (row['channel_id'],)).fetchone()

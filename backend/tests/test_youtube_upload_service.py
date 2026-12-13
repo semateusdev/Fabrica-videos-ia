@@ -90,6 +90,28 @@ class YouTubeUploadServiceTest(unittest.TestCase):
         self.adapter.reconcile_upload.return_value=UploadProgress('incomplete',next_offset=0)
         self.assertEqual(self.client.post(action+'reconcile').json()['state'],'session_ready')
 
+    def test_scheduled_approval_forces_private_visibility(self):
+        from datetime import datetime, timezone
+        settings= publishing.PublishingSettings.model_validate({k:v for k,v in publishing.settings_for('dynamic').items() if k!='revision'})
+        when= publishing.choose_time(settings, datetime.now(timezone.utc))
+        self.assertIsNotNone(when)
+        response=self.client.post('/api/publishing/publications/p/youtube-approval',
+                                  json={**self.body,'privacy':'public','publish_at':when.isoformat()})
+        self.assertEqual(response.status_code,201,response.text)
+        with persistence.connect() as db:
+            snapshot=json.loads(db.execute('SELECT metadata_snapshot FROM youtube_upload_attempts WHERE id=?',
+                                           (response.json()['id'],)).fetchone()['metadata_snapshot'])
+        self.assertEqual(snapshot['privacy'],'private')
+        self.assertTrue(snapshot['publish_at'])
+
+    def test_invalid_title_returns_specific_spanish_error(self):
+        with persistence.connect() as db:
+            db.execute('UPDATE publications SET metadata=? WHERE id=?',
+                       (json.dumps({'title':'x'*101,'description':'Texto','hashtags':[]}),'p'))
+        response=self.client.post('/api/publishing/publications/p/youtube-approval',json=self.body)
+        self.assertEqual(response.status_code,409)
+        self.assertIn('t\u00edtulo de YouTube',response.json()['detail'])
+
     def test_unset_audience_returns_actionable_spanish_error(self):
         with persistence.connect() as db:
             row=db.execute('SELECT settings FROM publishing_settings WHERE channel_id=?',('dynamic',)).fetchone()
