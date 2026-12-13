@@ -88,7 +88,9 @@ class TikTokCallback(BaseModel):
 
 def invoke(function, *args):
     try: return function(*args)
-    except (telegram.IntegrationError, youtube_auth.YouTubeError, facebook_auth.FacebookError, tiktok_auth.TikTokError, credential_vault.VaultError) as exc:
+    except credential_vault.VaultError:
+        raise HTTPException(503, 'El backend no puede descifrar las credenciales guardadas. Inícialo con la misma cuenta de Windows que autorizó las integraciones.') from None
+    except (telegram.IntegrationError, youtube_auth.YouTubeError, facebook_auth.FacebookError, tiktok_auth.TikTokError) as exc:
         raise HTTPException(400, str(exc)) from None
 
 
