@@ -91,9 +91,9 @@ class YouTubeUploadServiceTest(unittest.TestCase):
         self.assertEqual(self.client.post(action+'reconcile').json()['state'],'session_ready')
 
     def test_scheduled_approval_forces_private_visibility(self):
-        from datetime import datetime, timezone
+        from datetime import datetime, timedelta, timezone
         settings= publishing.PublishingSettings.model_validate({k:v for k,v in publishing.settings_for('dynamic').items() if k!='revision'})
-        when= publishing.choose_time(settings, datetime.now(timezone.utc))
+        when= publishing.choose_time(settings, datetime.now(timezone.utc)+timedelta(days=1))
         self.assertIsNotNone(when)
         response=self.client.post('/api/publishing/publications/p/youtube-approval',
                                   json={**self.body,'privacy':'public','publish_at':when.isoformat()})

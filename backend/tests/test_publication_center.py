@@ -1,6 +1,7 @@
 ﻿import json
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -202,6 +203,42 @@ class PublicationCenterTests(unittest.TestCase):
         with persistence.connect() as db:
             count = db.execute("SELECT COUNT(*) FROM notifications WHERE kind='uploading'").fetchone()[0]
         self.assertEqual(count, 1)
+
+    def test_schedule_starts_upload_and_releases_unstarted_attempt(self):
+        make_channel()
+        self.connect_youtube()
+        self.enable(youtube=publishing.PlatformSettings(enabled=True, account_id='UC1'))
+        item = publication_center.prepare('sample', 'video', ['youtube'])[0]
+        with persistence.connect() as db:
+            db.execute("UPDATE publications SET analysis_state='done' WHERE id=?", (item['id'],))
+        publication_center.authorize(item['id'], confirmed=True, visibility='public', schedule_intent='custom', source='test')
+        self.connect_youtube()
+        with persistence.connect() as db:
+            db.execute("""INSERT INTO youtube_upload_attempts(id,publication_id,account_id,artifact_hash,
+                metadata_revision,metadata_snapshot,total_bytes,state,created_at,updated_at)
+                VALUES('old-reserved',?,'UC1',?,1,'{}',1,'reserved','2026','2026')""",
+                (item['id'], item['artifact_hash']))
+            db.execute("UPDATE publications SET state='scheduled_local',remote_scheduled_at='2026-01-01T00:00:00+00:00' WHERE id=?", (item['id'],))
+        publication_center.authorize(item['id'], confirmed=True, visibility='public', schedule_intent='custom', source='test')
+        when = datetime.now(timezone.utc) + timedelta(days=1)
+        with patch('backend.publication_center._ensure_media', return_value={}), \
+             patch('backend.publication_center._reserve_youtube', return_value={'id': 'new-attempt'}), \
+             patch('backend.publication_center._run_youtube', return_value={'attempt': 'new-attempt', 'state': 'processing'}) as run:
+            result = publication_center.schedule(item['id'], when, confirmed=True)
+        run.assert_called_once()
+        self.assertEqual(result['execution'], 'started')
+        self.assertEqual(result['state'], 'processing')
+        with persistence.connect() as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM youtube_upload_attempts WHERE id='old-reserved'").fetchone())
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM notifications WHERE kind=?', ('scheduled_local',)).fetchone()[0], 1)
+
+    def test_youtube_run_continues_chunks_without_restarting_the_session(self):
+        with patch('backend.youtube_upload_service.start', return_value={'state': 'session_ready'}) as start, \
+             patch('backend.youtube_upload_service.send_next', side_effect=[{'state': 'session_ready'}, {'state': 'processing'}]) as send:
+            result = publication_center._run_youtube({'id': 'p'}, {'id': 'attempt'})
+        self.assertEqual(start.call_count, 1)
+        self.assertEqual(send.call_count, 2)
+        self.assertEqual(result['state'], 'processing')
 
     def test_destinations_report_ready_and_reasons(self):
         make_channel()

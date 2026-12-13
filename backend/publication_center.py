@@ -529,7 +529,8 @@ def authorize(publication_id, *, confirmed, visibility=None, schedule_intent=Non
         row = db.execute('SELECT * FROM publications WHERE id=?', (publication_id,)).fetchone()
         if not row:
             raise PublicationError('Publicacion no encontrada')
-        if row['state'] not in ('awaiting_authorization', 'awaiting_user_approval', 'manual_action_required'):
+        recoverable = row['state'] == 'scheduled_local' and not row['remote_id']
+        if row['state'] not in ('awaiting_authorization', 'awaiting_user_approval', 'manual_action_required') and not recoverable:
             raise PublicationError('La publicacion no admite autorizacion en su estado actual')
         if row['analysis_state'] in ('pending', 'running'):
             raise PublicationError('El texto aun se esta preparando')
@@ -784,26 +785,19 @@ def _reserve_tiktok(row):
         raise PublicationError(f'TikTok: {tiktok_upload_service.approval_error(exc)}') from None
 
 
-def _run_youtube(row, attempt, scheduled_at):
-    from backend import publishing_scheduler
-    if scheduled_at:
-        publishing_scheduler.schedule(attempt['id'], scheduled_at, True)
-        _set_state(row['id'], 'scheduled_local')
-        return {'attempt': attempt['id'], 'scheduled_at': scheduled_at.isoformat()}
+def _run_youtube(row, attempt, scheduled_at=None):
+    """Start once and continue acknowledged chunks; never replay a session."""
     from backend import youtube_upload_service
+    current = youtube_upload_service.start(attempt['id'])
     for _ in range(400):
-        current = youtube_upload_service.start(attempt['id'])
-        if current['state'] == 'session_ready':
-            current = youtube_upload_service.send_next(attempt['id'])
-        if current['state'] in ('processing', 'outcome_unknown', 'published', 'failed'):
+        if current['state'] != 'session_ready':
             break
+        current = youtube_upload_service.send_next(attempt['id'])
     return {'attempt': attempt['id'], 'state': current['state']}
 
 
-def _run_facebook(row, attempt, scheduled_at):
+def _run_facebook(row, attempt, scheduled_at=None):
     from backend import facebook_reels
-    if scheduled_at:
-        return {'attempt': attempt['id'], 'scheduled_at': scheduled_at.isoformat()}
     for action in ('start', 'upload', 'finish'):
         try:
             facebook_reels.action(attempt['id'], action)
@@ -827,6 +821,7 @@ def _set_state(publication_id, state, error=None):
                    (state, error, now(), publication_id))
 
 
+@policy.serialize_operation
 def publish_now(publication_id, *, confirmed, source='app'):
     if confirmed is not True:
         raise PublicationError('Se requiere confirmacion explicita')
@@ -838,6 +833,8 @@ def publish_now(publication_id, *, confirmed, source='app'):
         raise PublicationError('TikTok no permite publicacion automatica; inicia la carga del borrador.')
     if row['state'] == 'published':
         raise PublicationError('La publicacion ya esta confirmada')
+    if _reset_for_new_attempt(publication_id, row['platform']):
+        row = _execution_row(publication_id)
     try:
         if row['platform'] == 'youtube':
             attempt = _reserve_youtube(row, 'now', None)
@@ -855,6 +852,45 @@ def publish_now(publication_id, *, confirmed, source='app'):
     return _run_facebook(row, attempt, None)
 
 
+def _release_unstarted_attempts(publication_id, platform):
+    """Remove attempts that never contacted the platform so a new time can be authorized."""
+    with connect() as db:
+        db.execute('BEGIN IMMEDIATE')
+        if platform == 'youtube':
+            rows = db.execute("""SELECT id FROM youtube_upload_attempts WHERE publication_id=?
+                AND state='reserved' AND remote_id IS NULL AND offset=0 AND session_cipher IS NULL""",
+                (publication_id,)).fetchall()
+            for row in rows:
+                db.execute('DELETE FROM youtube_upload_approvals WHERE attempt_id=?', (row['id'],))
+                db.execute('DELETE FROM publishing_schedules WHERE attempt_id=?', (row['id'],))
+                db.execute('DELETE FROM youtube_upload_attempt_events WHERE attempt_id=?', (row['id'],))
+                db.execute('DELETE FROM youtube_auto_attempts WHERE attempt_id=?', (row['id'],))
+                db.execute('DELETE FROM youtube_upload_attempts WHERE id=?', (row['id'],))
+        elif platform == 'facebook':
+            rows = db.execute("""SELECT id FROM facebook_reel_attempts WHERE publication_id=?
+                AND state='reserved' AND video_id IS NULL AND offset=0 AND upload_cipher IS NULL""",
+                (publication_id,)).fetchall()
+            for row in rows:
+                db.execute('DELETE FROM facebook_reel_events WHERE attempt_id=?', (row['id'],))
+                db.execute('DELETE FROM facebook_auto_attempts WHERE attempt_id=?', (row['id'],))
+                db.execute('DELETE FROM facebook_reel_attempts WHERE id=?', (row['id'],))
+        else:
+            return 0
+    return len(rows)
+
+
+def _reset_for_new_attempt(publication_id, platform):
+    """Release unstarted attempts and reopen the publication for a new time."""
+    released = _release_unstarted_attempts(publication_id, platform)
+    if released:
+        with connect() as db:
+            db.execute("""UPDATE publications SET state='awaiting_authorization',last_error=NULL,updated_at=?
+                WHERE id=? AND state IN ('scheduled_local','manual_action_required','failed')""",
+                (now(), publication_id))
+    return released
+
+
+@policy.serialize_operation
 def schedule(publication_id, scheduled_at, *, confirmed, source='app'):
     if confirmed is not True:
         raise PublicationError('Se requiere confirmacion explicita')
@@ -868,18 +904,26 @@ def schedule(publication_id, scheduled_at, *, confirmed, source='app'):
         raise PublicationError('Publicacion no encontrada')
     if row['platform'] == 'tiktok':
         raise PublicationError('TikTok requiere completar la carga del borrador; no se programa automaticamente')
+    if _reset_for_new_attempt(publication_id, row['platform']):
+        row = _execution_row(publication_id)
     if row['platform'] == 'youtube':
         attempt = _reserve_youtube(row, 'schedule', scheduled_at)
     else:
         attempt = _reserve_facebook(row, 'schedule', scheduled_at)
-    _set_state(publication_id, 'scheduled_local')
     with connect() as db:
         db.execute('''UPDATE publications SET remote_scheduled_at=?,updated_at=? WHERE id=?''',
                    (scheduled_at.astimezone(timezone.utc).isoformat(), now(), publication_id))
         notifications.add_publication_event(db, publication_id, 'scheduled_local',
                                             f'Se programo para {scheduled_at.isoformat()}.',
                                             f'scheduled:{publication_id}:{scheduled_at.isoformat()}')
-    return {'attempt': attempt['id'], 'scheduled_at': scheduled_at.isoformat()}
+    # The platform holds the video privately and publishes at the authorized time.
+    # Start the upload now so a restart cannot silently miss the schedule.
+    if row['platform'] == 'youtube':
+        result = _run_youtube(row, attempt)
+    else:
+        result = _run_facebook(row, attempt)
+    return {'attempt': attempt['id'], 'scheduled_at': scheduled_at.isoformat(),
+            'state': result.get('state'), 'execution': 'started'}
 
 
 def start_tiktok(publication_id, *, confirmed):
@@ -924,6 +968,7 @@ def retry(publication_id, *, confirmed):
             raise PublicationError('Solo se reintentan fallos recuperables')
         if row['state'] == 'outcome_unknown':
             raise PublicationError('Reconciliar antes de reintentar')
+        _release_unstarted_attempts(publication_id, row['platform'])
         db.execute("UPDATE publications SET state='awaiting_authorization',last_error=NULL,updated_at=? WHERE id=?",
                    (now(), publication_id))
     return _publication(publication_id)
