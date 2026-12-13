@@ -17,7 +17,7 @@ from backend.events import now
 from backend.persistence import connect
 
 PROPOSAL_TTL = timedelta(hours=72)
-MAX_VIDEO_BYTES = 49 * 1024 * 1024
+MAX_VIDEO_BYTES = 50_000_000
 
 
 class TelegramPublicationError(RuntimeError):
@@ -310,8 +310,7 @@ def _send_video(token):
     items = _items(proposal)
     if not items:
         raise TelegramPublicationError('Sin video disponible')
-    from backend.adapters.projects import media_path, project_path
-    path = media_path(project_path(proposal['channel_id'], proposal['project_id']), _artifact_path(items[0]))
+    path = _verified_publication_path(items[0])
     if path.stat().st_size > MAX_VIDEO_BYTES:
         raise TelegramPublicationError('El video supera el límite de Telegram; ábrelo en la aplicación')
     telegram._call_upload(credential_vault.unprotect(row['token_cipher']), 'sendVideo',

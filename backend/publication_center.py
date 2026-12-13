@@ -508,6 +508,14 @@ def _metadata_digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
 
 
+def _next_publication_revision(db, row):
+    """Return a safe next revision for the publication identity tuple."""
+    current = db.execute('''SELECT MAX(publication_revision) FROM publications
+        WHERE channel_id=? AND project_id=? AND platform=?''',
+        (row['channel_id'], row['project_id'], row['platform'])).fetchone()[0]
+    return max(int(row['publication_revision'] or 1) + 1, int(current or 0) + 1)
+
+
 def authorize(publication_id, *, confirmed, visibility=None, schedule_intent=None, source='app'):
     """Persist an immutable authorization snapshot for one publication.
 
@@ -536,12 +544,21 @@ def authorize(publication_id, *, confirmed, visibility=None, schedule_intent=Non
         if not metadata.get('title'):
             raise PublicationError('El titulo de la publicacion esta vacio')
         stamp = now()
+        current_revision = settings['revision']
+        if row['configuration_revision'] != current_revision:
+            # Settings changed after this publication was prepared. Bind the new
+            # snapshot to the current revision and keep any old authorization invalid.
+            revision = _next_publication_revision(db, row)
+            db.execute('''UPDATE publications SET configuration_revision=?,publication_revision=?,
+                authorized_at=NULL,authorization_source=NULL,updated_at=? WHERE id=?''',
+                (current_revision, revision, stamp, publication_id))
+            row = db.execute('SELECT * FROM publications WHERE id=?', (publication_id,)).fetchone()
         db.execute('''INSERT INTO publication_authorizations
             (id,publication_id,platform,account_id,artifact_hash,metadata_revision,configuration_revision,
              metadata_digest,visibility,schedule_intent,source,created_at)
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?)''',
             (uuid.uuid4().hex, publication_id, row['platform'], row['account_id'], row['artifact_hash'],
-             row['metadata_revision'], row['configuration_revision'], _metadata_digest(metadata),
+             row['metadata_revision'], current_revision, _metadata_digest(metadata),
              visibility, schedule_intent, source, stamp))
         db.execute('''UPDATE publications SET authorization_source=?,authorized_at=?,updated_at=?,
             publication_visibility=COALESCE(?,publication_visibility) WHERE id=?''',
@@ -559,10 +576,13 @@ def verify_authorization(publication_id):
             ORDER BY created_at DESC LIMIT 1''', (publication_id,)).fetchone()
     if not row or not authorization:
         return False
+    current_revision = publishing.settings_for(row['channel_id']).get('revision')
     metadata = json.loads(row['metadata'] or '{}')
     return (authorization['artifact_hash'] == row['artifact_hash']
             and authorization['metadata_revision'] == row['metadata_revision']
             and authorization['configuration_revision'] == row['configuration_revision']
+            and row['configuration_revision'] == current_revision
+            and authorization['configuration_revision'] == current_revision
             and authorization['metadata_digest'] == _metadata_digest(metadata)
             and (authorization['account_id'] or None) == (row['account_id'] or None))
 
@@ -664,7 +684,7 @@ def _execution_row(publication_id):
 
 def _ensure_authorized(publication_id):
     if not verify_authorization(publication_id):
-        raise PublicationError('La publicacion requiere autorizacion vigente')
+        raise PublicationError('La configuraci\u00f3n del canal cambi\u00f3 o la autorizaci\u00f3n venci\u00f3. Autoriza de nuevo este destino.')
     with connect() as db:
         row = db.execute('SELECT channel_id,platform,account_id FROM publications WHERE id=?', (publication_id,)).fetchone()
     if not row:
@@ -730,7 +750,7 @@ def _reserve_youtube(row, mode, publish_at):
             category_id='22', privacy=privacy, made_for_kids=made_for_kids,
             contains_synthetic_media=True, publish_at=publish_at, confirmed=True)
     except Exception as exc:
-        raise PublicationError(f'YouTube: {exc}') from None
+        raise PublicationError(f'YouTube: {youtube_upload_service.approval_error(exc)}') from None
     return attempt
 
 
@@ -745,7 +765,7 @@ def _reserve_facebook(row, mode, publish_at):
             video_state='SCHEDULED' if publish_at else ('DRAFT' if (row['publication_visibility'] or 'public') == 'private' else 'PUBLISHED'),
             scheduled_publish_time=publish_at if publish_at else None, confirmed=True)
     except Exception as exc:
-        raise PublicationError(f'Facebook: {exc}') from None
+        raise PublicationError(f'Facebook: {facebook_reels.approval_error(exc)}') from None
 
 
 def _reserve_tiktok(row):
@@ -757,7 +777,7 @@ def _reserve_tiktok(row):
             metadata_revision=row['metadata_revision'], configuration_revision=row['configuration_revision'],
             confirmed=True)
     except Exception as exc:
-        raise PublicationError(f'TikTok: {exc}') from None
+        raise PublicationError(f'TikTok: {tiktok_upload_service.approval_error(exc)}') from None
 
 
 def _run_youtube(row, attempt, scheduled_at):

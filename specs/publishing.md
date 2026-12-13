@@ -161,3 +161,13 @@ These checks require real apps, accounts and human review; they are not covered 
 - [Meta permissions reference](https://developers.facebook.com/docs/permissions/)
 - [Meta Graph API Explorer](https://developers.facebook.com/tools/explorer/)
 - [Telegram Bot API](https://core.telegram.org/bots/api)
+
+## Authorization revision consistency (2026-12-13)
+
+The publishing settings row is channel-wide and its revision changes when any publication preference changes. A publication prepared before that change keeps its original `configuration_revision` for audit purposes, but the latest authorization must be bound to the current settings revision. `authorize()` therefore refreshes `configuration_revision` and increments `publication_revision` atomically before inserting the new immutable snapshot. `verify_authorization()` also compares the snapshot and the publication row against the current settings revision, so a settings change invalidates earlier approvals even when no destination change occurred. Scheduling and immediate publication never adopt a changed configuration silently: they return a Spanish reauthorization message instead.
+
+Platform errors are translated through each adapter's `approval_error()` map so the UI never receives a raw provider decision as English text.
+
+## Telegram video delivery (2026-12-13)
+
+Manual video previews use the official Bot API `sendVideo` multipart upload with an explicit filename and `video/mp4` content type. The local limit is 50,000,000 bytes, the Bot API's decimal 50 MB limit. Telegram HTTP status and sanitized `description` values are mapped to actionable Spanish messages for oversized files, unsupported formats, unavailable chats and invalid bot tokens. Raw tokens, local paths and provider payloads are never returned. Callback-driven video previews reuse the same artifact-hash verification as manual previews.

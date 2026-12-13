@@ -4,6 +4,7 @@ import re
 import secrets
 import threading
 from functools import wraps
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 import requests
@@ -60,6 +61,21 @@ def _call(token, method, payload=None):
         raise IntegrationError('Telegram could not be reached or returned an invalid response') from None
 
 
+def _upload_rejection(status, description=''):
+    """Translate a sanitized Telegram rejection into an actionable message."""
+    text = str(description or '').lower()
+    if status == 401 or 'unauthorized' in text:
+        return 'Telegram rechazó el token del bot. Vuelve a conectar el bot.'
+    if status == 413 or 'too large' in text or 'too big' in text:
+        return 'El video supera el límite de 50 MB de Telegram.'
+    if 'chat not found' in text or 'bot was blocked' in text or 'forbidden' in text:
+        return 'El chat de Telegram no está disponible. Verifica la vinculación del bot.'
+    if any(item in text for item in ('wrong file', 'file must be', 'unsupported',
+                                     'failed to get http url content', 'video')):
+        return 'Telegram rechazó el archivo. Verifica que sea un MP4 compatible.'
+    return f'Telegram rechazó el envío ({status}). Revisa el formato y el tamaño del video.'
+
+
 def _call_upload(token, method, payload, path):
     """Multipart upload for explicitly requested video previews."""
     if method != 'sendVideo':
@@ -67,16 +83,19 @@ def _call_upload(token, method, payload, path):
     try:
         with open(path, 'rb') as media:
             response = requests.post('https://api.telegram.org/bot' + token + '/' + method,
-                                     data=payload, files={'video': media}, timeout=(10, 120),
-                                     allow_redirects=False)
-        if response.status_code != 200:
-            raise IntegrationError('Telegram rejected the upload')
-        body = response.json()
-        if not isinstance(body, dict) or body.get('ok') is not True:
-            raise IntegrationError('Telegram could not complete the upload')
+                                     data=payload,
+                                     files={'video': (Path(path).name, media, 'video/mp4')},
+                                     timeout=(10, 120), allow_redirects=False)
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        if response.status_code != 200 or not isinstance(body, dict) or body.get('ok') is not True:
+            description = body.get('description') if isinstance(body, dict) else ''
+            raise IntegrationError(_upload_rejection(response.status_code, description))
         return body['result']
-    except (requests.RequestException, ValueError, KeyError, TypeError, OSError):
-        raise IntegrationError('Telegram could not be reached or returned an invalid response') from None
+    except (requests.RequestException, KeyError, TypeError, OSError):
+        raise IntegrationError('Telegram no respondió. Revisa la conexión e inténtalo de nuevo.') from None
 
 
 @synchronized

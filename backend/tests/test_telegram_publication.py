@@ -124,6 +124,32 @@ class TelegramPublicationTests(unittest.TestCase):
                 telegram_publication.send_video(item['id'])
         video.assert_not_called()
 
+    def test_upload_multipart_includes_filename_and_mime(self):
+        from backend import telegram_integration
+        path = Path(self.temp.name) / 'video.mp4'
+        path.write_bytes(b'video')
+        response = type('Response', (), {'status_code': 200})()
+        response.json = lambda: {'ok': True, 'result': {'message_id': 3}}
+        with patch('backend.telegram_integration.requests.post', return_value=response) as post:
+            telegram_integration._call_upload('123456:' + 'A' * 30, 'sendVideo', {'chat_id': '44'}, str(path))
+        files = post.call_args.kwargs['files']
+        self.assertEqual(files['video'][0], 'video.mp4')
+        self.assertEqual(files['video'][2], 'video/mp4')
+
+    def test_upload_rejection_is_actionable_and_hides_token(self):
+        from backend import telegram_integration
+        path = Path(self.temp.name) / 'video.mp4'
+        path.write_bytes(b'video')
+        response = type('Response', (), {'status_code': 413})()
+        response.json = lambda: {'ok': False, 'description': 'Request Entity Too Large'}
+        with patch('backend.telegram_integration.requests.post', return_value=response):
+            with self.assertRaises(telegram_integration.IntegrationError) as context:
+                telegram_integration._call_upload('123456:' + 'A' * 30, 'sendVideo', {'chat_id': '44'}, str(path))
+        message = str(context.exception)
+        self.assertIn('50 MB', message)
+        self.assertNotIn('123456:', message)
+        self.assertNotIn(str(path), message)
+
     def test_unpaired_recipient_cannot_receive_manual_messages(self):
         item, _ = self.proposal()
         with persistence.connect() as db:

@@ -52,3 +52,13 @@ La aplicación y Telegram informan sobre video listo, autorización aceptada, pr
 - No se exponen rutas locales, credenciales ni tokens.
 - Los permisos faltantes deshabilitan las acciones incompatibles con un mensaje claro.
 - Si una carga o publicación queda ambigua, no se reintenta automáticamente.
+
+
+## 7. Diagnóstico de errores recientes
+
+- **YouTube indica que la cuenta, el video o la configuración requiere revisión.** La configuración del canal cambió después de preparar el video. Pulsa **Autorizar** y luego **Programar** o **Publicar ahora**. La nueva autorización se vincula automáticamente a la revisión actual; no necesitas regenerar el video.
+- **YouTube indica permiso de carga.** Vuelve a conectar YouTube con el permiso de carga de videos.
+- **YouTube indica clasificación de audiencia.** Define la clasificación en **Canales - Publicación** antes de autorizar.
+- **Telegram no envía el video.** El mensaje ahora indica la causa real: archivo mayor a 50 MB, formato no compatible, chat no disponible o token inválido. **Ver video** solo funciona si el video respeta el límite de Telegram.
+- **Telegram no envía el texto.** Usa **Enviar texto y hashtags por Telegram**; se envía como mensaje independiente para copiar y pegar sin mezclarlo con el video.
+- La autorización anterior deja de ser válida cuando cambia el texto, la cuenta o la configuración del canal. Vuelve a autorizar antes de ejecutar.

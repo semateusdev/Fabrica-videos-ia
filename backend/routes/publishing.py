@@ -456,8 +456,10 @@ def send_telegram_video(publication_id: str):
         return telegram_publication.send_video(publication_id)
     except telegram_publication.TelegramPublicationError as exc:
         raise HTTPException(409, str(exc)) from None
-    except (telegram_integration.IntegrationError, OSError):
-        raise HTTPException(409, 'Telegram no pudo enviar el video. Revisa la conexi\u00f3n del bot.') from None
+    except telegram_integration.IntegrationError as exc:
+        raise HTTPException(409, str(exc)) from None
+    except OSError:
+        raise HTTPException(409, 'Telegram no pudo leer el archivo del video. Verifica que exista y sea accesible.') from None
 
 
 @router.post('/publications/{publication_id}/telegram-text')
@@ -467,8 +469,10 @@ def send_telegram_text(publication_id: str):
         return telegram_publication.send_text(publication_id)
     except telegram_publication.TelegramPublicationError as exc:
         raise HTTPException(409, str(exc)) from None
-    except (telegram_integration.IntegrationError, OSError):
-        raise HTTPException(409, 'Telegram no pudo enviar el texto. Revisa la conexi\u00f3n del bot.') from None
+    except telegram_integration.IntegrationError as exc:
+        raise HTTPException(409, str(exc)) from None
+    except OSError:
+        raise HTTPException(409, 'Telegram no pudo preparar el texto para enviarlo.') from None
 
 
 @router.post('/publications/{publication_id}/cancel-publication')

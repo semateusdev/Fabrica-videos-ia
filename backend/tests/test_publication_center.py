@@ -82,6 +82,42 @@ class PublicationCenterTests(unittest.TestCase):
                        (json.dumps({'title': 'Otro título', 'description': '', 'hashtags': []}), item['id']))
         self.assertFalse(publication_center.verify_authorization(item['id']))
 
+    def test_authorization_refreshes_stale_configuration_revision(self):
+        make_channel()
+        self.connect_youtube()
+        self.enable(youtube=publishing.PlatformSettings(enabled=True, mode='APPROVAL_REQUIRED', account_id='UC1'))
+        item = publication_center.prepare('sample', 'video', ['youtube'])[0]
+        with persistence.connect() as db:
+            db.execute("UPDATE publications SET analysis_state='done' WHERE id=?", (item['id'],))
+        current = publishing.settings_for('sample')
+        model = publishing.PublishingSettings.model_validate({k: v for k, v in current.items() if k != 'revision'})
+        model.audience_classification = 'not_made_for_kids'
+        publishing.save_settings('sample', model, current['revision'])
+        current_revision = publishing.settings_for('sample')['revision']
+        self.assertNotEqual(item['configuration_revision'], current_revision)
+        updated = publication_center.authorize(item['id'], confirmed=True, visibility='public', source='test')
+        self.assertTrue(publication_center.verify_authorization(item['id']))
+        with persistence.connect() as db:
+            row = db.execute('SELECT configuration_revision,publication_revision FROM publications WHERE id=?', (item['id'],)).fetchone()
+        self.assertEqual(row['configuration_revision'], current_revision)
+        self.assertEqual(row['publication_revision'], 2)
+        self.assertEqual(updated['configuration_revision'], current_revision)
+
+    def test_settings_change_after_authorization_invalidates_it(self):
+        make_channel()
+        self.connect_youtube()
+        self.enable(youtube=publishing.PlatformSettings(enabled=True, mode='APPROVAL_REQUIRED', account_id='UC1'))
+        item = publication_center.prepare('sample', 'video', ['youtube'])[0]
+        with persistence.connect() as db:
+            db.execute("UPDATE publications SET analysis_state='done' WHERE id=?", (item['id'],))
+        publication_center.authorize(item['id'], confirmed=True, visibility='public', source='test')
+        self.assertTrue(publication_center.verify_authorization(item['id']))
+        current = publishing.settings_for('sample')
+        model = publishing.PublishingSettings.model_validate({k: v for k, v in current.items() if k != 'revision'})
+        model.audience_classification = 'not_made_for_kids'
+        publishing.save_settings('sample', model, current['revision'])
+        self.assertFalse(publication_center.verify_authorization(item['id']))
+
     def test_multiple_platforms_create_independent_records_and_filters(self):
         make_channel()
         self.connect_youtube()
