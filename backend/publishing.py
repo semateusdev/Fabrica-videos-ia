@@ -257,21 +257,40 @@ def save_settings(channel, settings, expected_revision, automatic_consent=False,
     return settings_for(channel)
 
 
-def choose_time(settings, current, existing=()):
-    """Choose an hourly slot; initial windows are hypotheses, not analytics."""
+def conflict_reason(settings, current, existing=()):
+    """Return the channel rule that rejects an instant, or None if allowed.
+
+    The reason is stable English because it selects an operator-facing message;
+    it is not itself shown to users.
+    """
     if current.tzinfo is None: raise ValueError('Current time must be timezone-aware')
     zone = gettz(settings.timezone)
+    current = current.astimezone(timezone.utc)
+    occupied = [value.astimezone(timezone.utc) for value in existing]
+    local = current.astimezone(zone)
+    if local.weekday() not in settings.days:
+        return 'weekday'
+    if not (settings.window_start <= local.hour < settings.window_end):
+        return 'window'
+    same_day = sum(value.astimezone(zone).date() == local.date() for value in occupied)
+    if same_day >= settings.maximum_daily_posts:
+        return 'daily_limit'
+    if any(abs(current - value) < timedelta(hours=settings.minimum_interval_hours) for value in occupied):
+        return 'interval'
+    if current in occupied:
+        return 'existing_slot'
+    return None
+
+
+def choose_time(settings, current, existing=()):
+    """Choose an allowed slot; initial windows are hypotheses, not analytics."""
+    if current.tzinfo is None: raise ValueError('Current time must be timezone-aware')
     current = current.astimezone(timezone.utc)
     occupied = [value.astimezone(timezone.utc) for value in existing]
     candidate = current
     end = current + timedelta(days=settings.horizon_days)
     while candidate <= end:
-        local = candidate.astimezone(zone)
-        same_day = sum(value.astimezone(zone).date() == local.date() for value in occupied)
-        if (local.weekday() in settings.days and settings.window_start <= local.hour < settings.window_end
-                and same_day < settings.maximum_daily_posts
-                and all(abs(candidate - value) >= timedelta(hours=settings.minimum_interval_hours) for value in occupied)
-                and candidate not in occupied):
+        if conflict_reason(settings, candidate, occupied) is None:
             return candidate
         candidate = candidate.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
     return None

@@ -48,9 +48,17 @@ def require_manual_control(attempt_id):
         raise ScheduleError('Cancel the local schedule before manual upload')
 
 
+REMOTE_ACTIVE_STATES={'processing','scheduled_remote','uploaded_private','uploaded_unlisted','published'}
+
+
 def occupied_times(db, account_id, exclude_attempt=None, exclude_publication=None):
-    """Return one known or conservatively observed public time per attempt."""
-    rows=db.execute('''SELECT a.state,a.metadata_snapshot,s.scheduled_at,s.state AS schedule_state,
+    """Return one known or conservatively observed public time per attempt.
+
+    Cancelled or failed publications release their slot. The exception is an
+    ambiguous remote outcome or a YouTube video that may still be scheduled,
+    because that can still become public and must keep blocking duplicates.
+    """
+    rows=db.execute('''SELECT a.state,a.remote_id,a.metadata_snapshot,s.scheduled_at,s.state AS schedule_state,
         p.state AS publication_state,p.published_at,p.updated_at AS publication_updated_at
         FROM youtube_upload_attempts a JOIN publications p ON p.id=a.publication_id
         LEFT JOIN publishing_schedules s ON s.attempt_id=a.id
@@ -62,6 +70,10 @@ def occupied_times(db, account_id, exclude_attempt=None, exclude_publication=Non
             # If YouTube omits the publication time, confirmation is the latest
             # known observation and is a conservative scheduling boundary.
             value=row['published_at'] or row['publication_updated_at']
+        elif row['publication_state'] in ('cancelled','failed'):
+            ambiguous=row['state']=='outcome_unknown'
+            remote_active=bool(row['remote_id']) and row['state'] in REMOTE_ACTIVE_STATES
+            value=metadata.get('publish_at') if ambiguous or remote_active else None
         elif row['schedule_state'] in ('scheduled','running','uploaded'):
             value=metadata.get('publish_at') or row['scheduled_at']
         elif row['state'] not in ('failed','cancelled','published'):

@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 from fastapi.testclient import TestClient
-from backend import persistence, publishing, publishing_policy, youtube_auth
+from backend import persistence, publishing, publishing_policy, youtube_auth, youtube_upload_state
 from backend.main import app
 from backend.publishing_adapters import OutcomeUnknown, UploadProgress
 
@@ -13,7 +13,7 @@ from backend.publishing_adapters import OutcomeUnknown, UploadProgress
 class YouTubeUploadServiceTest(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.original=persistence.DATABASE
-        persistence.DATABASE=Path(self.temp.name)/'jobs.sqlite3';persistence.initialize();publishing.initialize();youtube_auth.initialize()
+        persistence.DATABASE=Path(self.temp.name)/'jobs.sqlite3';persistence.initialize();publishing.initialize();youtube_auth.initialize();youtube_upload_state.initialize()
         self.project=Path(self.temp.name)/'project';(self.project/'final').mkdir(parents=True)
         self.video=self.project/'final'/'video.mp4';self.video.write_bytes(b'video')
         self.hash=hashlib.sha256(b'video').hexdigest()
@@ -103,6 +103,45 @@ class YouTubeUploadServiceTest(unittest.TestCase):
                                            (response.json()['id'],)).fetchone()['metadata_snapshot'])
         self.assertEqual(snapshot['privacy'],'private')
         self.assertTrue(snapshot['publish_at'])
+
+    def _settings(self):
+        return publishing.PublishingSettings.model_validate(
+            {k:v for k,v in publishing.settings_for('dynamic').items() if k!='revision'})
+
+    def _insert_attempt(self, publication_id, state, publication_state, publish_at):
+        with persistence.connect() as db:
+            db.execute('''INSERT INTO publications(id,channel_id,project_id,platform,account_id,artifact_hash,
+                artifact_path,configuration_revision,state,created_at,updated_at,metadata,metadata_revision)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+                (publication_id,'dynamic',publication_id,'youtube','UC1',self.hash,'final/video.mp4',1,
+                 publication_state,'2026','2026',json.dumps({'title':'Tema','description':'Texto','hashtags':[]}),1))
+            db.execute('''INSERT INTO youtube_upload_attempts(id,publication_id,account_id,artifact_hash,
+                metadata_revision,metadata_snapshot,total_bytes,state,created_at,updated_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?)''',
+                ('attempt-'+publication_id,publication_id,'UC1',self.hash,1,
+                 json.dumps({'title':'Tema','description':'Texto','hashtags':[],'publish_at':publish_at.isoformat().replace('+00:00','Z')}),
+                 1,state,'2026','2026'))
+
+    def test_cancelled_publication_releases_its_slot(self):
+        from datetime import datetime, timedelta, timezone
+        slot=publishing.choose_time(self._settings(), datetime.now(timezone.utc)+timedelta(days=1))
+        self.assertIsNotNone(slot)
+        self._insert_attempt('old-cancelled','reserved','cancelled',slot)
+        response=self.client.post('/api/publishing/publications/p/youtube-approval',
+                                  json={**self.body,'publish_at':slot.isoformat()})
+        self.assertEqual(response.status_code,201,response.text)
+
+    def test_occupied_slot_reports_the_daily_limit_and_next_slot(self):
+        from datetime import datetime, timedelta, timezone
+        slot=publishing.choose_time(self._settings(), datetime.now(timezone.utc)+timedelta(days=1))
+        self.assertIsNotNone(slot)
+        self._insert_attempt('old-active','reserved','awaiting_authorization',slot)
+        response=self.client.post('/api/publishing/publications/p/youtube-approval',
+                                  json={**self.body,'publish_at':slot.isoformat()})
+        self.assertEqual(response.status_code,409,response.text)
+        detail=response.json()['detail']
+        self.assertIn('por d\u00eda',detail)
+        self.assertIn('pr\u00f3xima hora v\u00e1lida',detail)
 
     def test_invalid_title_returns_specific_spanish_error(self):
         with persistence.connect() as db:

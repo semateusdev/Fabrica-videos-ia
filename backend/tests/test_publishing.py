@@ -2,7 +2,7 @@ import tempfile
 import unittest
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -62,6 +62,16 @@ class PublishingTest(unittest.TestCase):
         self.assertEqual(second, datetime(2026, 12, 8, 14, tzinfo=timezone.utc))
         inside_window = datetime(2026, 12, 7, 15, 17, tzinfo=timezone.utc)
         self.assertEqual(publishing.choose_time(settings, inside_window), inside_window)
+
+    def test_conflict_reason_identifies_the_violated_rule(self):
+        settings=publishing.PublishingSettings()
+        monday=datetime(2026,12,7,14,0,tzinfo=timezone.utc)
+        self.assertIsNone(publishing.conflict_reason(settings,monday))
+        self.assertEqual(publishing.conflict_reason(settings,datetime(2026,12,7,23,0,tzinfo=timezone.utc)),'window')
+        self.assertEqual(publishing.conflict_reason(settings,monday,[monday]),'daily_limit')
+        roomy=publishing.PublishingSettings(maximum_daily_posts=5)
+        self.assertEqual(publishing.conflict_reason(roomy,monday,[monday+timedelta(hours=1)]),'interval')
+        self.assertEqual(publishing.conflict_reason(publishing.PublishingSettings(minimum_interval_hours=0,maximum_daily_posts=5),monday,[monday]),'existing_slot')
 
     def test_weekdays_persist_per_channel_and_constrain_schedule(self):
         publishing.save_settings('first',publishing.PublishingSettings(days=[0,2]),0)

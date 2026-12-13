@@ -2,6 +2,7 @@
 import json
 import secrets
 from datetime import datetime, timedelta, timezone
+from dateutil.tz import gettz
 from pydantic import ValidationError
 from backend import publishing, publishing_policy as policy, youtube_auth, youtube_upload_engine as engine, youtube_upload_state as attempts
 from backend.adapters.projects import media_path, project_path
@@ -31,6 +32,46 @@ _APPROVAL_MESSAGES = {
 }
 
 
+class TimeConflict(policy.PolicyError):
+    """A usable time exists, but the requested one violates channel rules."""
+
+
+_DAY_NAMES=('lunes','martes','miércoles','jueves','viernes','sábado','domingo')
+
+
+def _stamp(value, settings):
+    local=value.astimezone(gettz(settings.timezone))
+    return f"{local.day:02d}/{local.month:02d}/{local.year} {local.hour:02d}:{local.minute:02d}"
+
+
+def schedule_conflict_message(settings, instant, reason, alternative):
+    stamp=_stamp(instant,settings)
+    zone=settings.timezone
+    if reason=='weekday':
+        days=', '.join(_DAY_NAMES[day] for day in sorted(settings.days))
+        message=(f'La hora elegida ({stamp}, {zone}) cae en un día no habilitado para el canal. '
+                 f'Días permitidos: {days}.')
+    elif reason=='window':
+        message=(f'La hora elegida ({stamp}, {zone}) está fuera de la ventana de publicación del canal '
+                 f'({settings.window_start:02d}:00 a {settings.window_end:02d}:00).')
+    elif reason=='daily_limit':
+        message=(f'El canal permite {settings.maximum_daily_posts} publicación(es) por día y ya hay una '
+                 f'programada o publicada el {stamp[:10]}.')
+    elif reason=='interval':
+        message=(f'El canal exige al menos {settings.minimum_interval_hours} horas entre publicaciones. '
+                 f'La hora elegida ({stamp}, {zone}) está demasiado cerca de otra publicación.')
+    elif reason=='existing_slot':
+        message=f'Ya existe una publicación del canal en {stamp} ({zone}).'
+    else:
+        message=f'La hora elegida ({stamp}, {zone}) no es válida para la configuración del canal.'
+    if alternative is None:
+        suffix=(f' No hay otra hora válida en los próximos {settings.horizon_days} días; '
+                'amplía el horizonte o ajusta la ventana del canal.')
+    else:
+        suffix=f' La próxima hora válida es {_stamp(alternative,settings)} ({zone}).'
+    return message+suffix
+
+
 def metadata_error(exc):
     fields = {str(item.get('loc', [''])[0]) for item in exc.errors() if item.get('loc')}
     messages = ' '.join(str(item.get('msg', '')) for item in exc.errors()).lower()
@@ -46,6 +87,8 @@ def metadata_error(exc):
 
 
 def approval_error(exc):
+    if isinstance(exc, TimeConflict):
+        return str(exc)
     return _APPROVAL_MESSAGES.get(str(exc), 'No se pudo aprobar la carga de YouTube. Revisa la cuenta, los permisos y la configuraci\u00f3n del canal.')
 
 
@@ -93,8 +136,11 @@ def approve(publication_id, *, account_id, artifact_hash, metadata_revision, con
                     occupied=publishing_scheduler.occupied_times(db,account_id,exclude_publication=publication_id)
                 except (ValueError,TypeError,AttributeError,publishing_scheduler.ScheduleError):
                     raise policy.PolicyError('Existing schedule requires review') from None
-            if publishing.choose_time(settings,instant,occupied)!=instant:
-                raise policy.PolicyError('Native time conflicts with channel restrictions')
+            reason=publishing.conflict_reason(settings,instant,occupied)
+            if reason is not None:
+                next_hour=instant.replace(minute=0,second=0,microsecond=0)+timedelta(hours=1)
+                alternative=publishing.choose_time(settings,next_hour,occupied)
+                raise TimeConflict(schedule_conflict_message(settings,instant,reason,alternative))
         audience=settings.audience_classification
         if audience=='unset' or made_for_kids!=(audience=='made_for_kids') or (required and audience!=required):
             raise policy.PolicyError('Audience classification requires review')
