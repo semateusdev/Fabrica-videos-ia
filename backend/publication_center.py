@@ -706,7 +706,7 @@ def _ensure_media(publication_id):
 def _reserve_youtube(row, mode, publish_at):
     from backend import youtube_upload_service
     _ensure_media(row['id'])
-    privacy = row.get('publication_visibility') or 'public'
+    privacy = row['publication_visibility'] or 'public'
     if privacy not in ('public', 'unlisted', 'private'):
         privacy = 'public'
     with connect() as db:
@@ -742,7 +742,7 @@ def _reserve_facebook(row, mode, publish_at):
             row['id'], account_id=row['account_id'], artifact_hash=row['artifact_hash'],
             metadata_revision=row['metadata_revision'], configuration_revision=row['configuration_revision'],
             is_ai_generated=True,
-            video_state='SCHEDULED' if publish_at else ('DRAFT' if (row.get('publication_visibility') or 'public') == 'private' else 'PUBLISHED'),
+            video_state='SCHEDULED' if publish_at else ('DRAFT' if (row['publication_visibility'] or 'public') == 'private' else 'PUBLISHED'),
             scheduled_publish_time=publish_at if publish_at else None, confirmed=True)
     except Exception as exc:
         raise PublicationError(f'Facebook: {exc}') from None

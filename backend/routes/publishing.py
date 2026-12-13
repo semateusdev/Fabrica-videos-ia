@@ -231,8 +231,10 @@ def cancel_facebook_automatic(publication_id:str):
 
 @router.post('/publications/{publication_id}/facebook-approval',status_code=201)
 def approve_facebook_reel(publication_id:str,request:FacebookReelApproval):
-    from backend import facebook_reels, facebook_auth, credential_vault
-    try: return facebook_reels.approve(publication_id,**request.model_dump())
+    from backend import facebook_reels, facebook_auth, credential_vault, publication_center
+    try:
+        publication_center._ensure_media(publication_id)
+        return facebook_reels.approve(publication_id,**request.model_dump())
     except facebook_reels.ReelError as exc:
         raise HTTPException(409,facebook_reels.approval_error(exc)) from None
     except (facebook_auth.FacebookError,credential_vault.VaultError,OSError,ValueError):

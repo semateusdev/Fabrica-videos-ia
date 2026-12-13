@@ -283,3 +283,22 @@ class PublicationCenterTests(unittest.TestCase):
             db.execute("UPDATE publications SET state='published' WHERE id=?", (item['id'],))
         with self.assertRaises(publication_center.PublicationError):
             publication_center.publish_now(item['id'], confirmed=True)
+
+    def test_platform_reservation_reads_visibility_from_sqlite_row(self):
+        make_channel()
+        self.connect_youtube()
+        self.enable(youtube=publishing.PlatformSettings(enabled=True, account_id='UC1'),
+                    facebook=publishing.PlatformSettings(enabled=True))
+        youtube_item = publication_center.prepare('sample', 'video', ['youtube'])[0]
+        facebook_item = publication_center.prepare('sample', 'video', ['facebook'])[0]
+        youtube_row = publication_center._execution_row(youtube_item['id'])
+        facebook_row = publication_center._execution_row(facebook_item['id'])
+        with patch.object(publication_center, '_ensure_media', return_value={}), \
+             patch.object(publication_center.publishing, 'settings_for', return_value={'audience_classification': 'general'}), \
+             patch('backend.youtube_upload_service.approve', return_value={'id': 'youtube-attempt'}) as youtube_approve:
+            self.assertEqual(publication_center._reserve_youtube(youtube_row, 'schedule', None), {'id': 'youtube-attempt'})
+            self.assertEqual(youtube_approve.call_args.kwargs['privacy'], 'public')
+        with patch.object(publication_center, '_ensure_media', return_value={}), \
+             patch('backend.facebook_reels.approve', return_value={'id': 'facebook-attempt'}) as facebook_approve:
+            self.assertEqual(publication_center._reserve_facebook(facebook_row, 'schedule', None), {'id': 'facebook-attempt'})
+            self.assertEqual(facebook_approve.call_args.kwargs['video_state'], 'PUBLISHED')
