@@ -58,13 +58,20 @@ def occupied_times(db, account_id, exclude_attempt=None, exclude_publication=Non
     ambiguous remote outcome or a YouTube video that may still be scheduled,
     because that can still become public and must keep blocking duplicates.
     """
-    rows=db.execute('''SELECT a.state,a.remote_id,a.metadata_snapshot,s.scheduled_at,s.state AS schedule_state,
+    rows=db.execute('''SELECT a.state,a.remote_id,a.offset,a.session_cipher,a.metadata_snapshot,
+        s.scheduled_at,s.state AS schedule_state,
         p.state AS publication_state,p.published_at,p.updated_at AS publication_updated_at
         FROM youtube_upload_attempts a JOIN publications p ON p.id=a.publication_id
         LEFT JOIN publishing_schedules s ON s.attempt_id=a.id
         WHERE a.account_id=? AND a.id!=? AND p.id!=?''',(account_id,exclude_attempt or '',exclude_publication or '')).fetchall()
     occupied=[]
     for row in rows:
+        # A reservation that never contacted YouTube and has no local schedule
+        # is inert. It must not block the channel interval or daily limit.
+        if (row['state']=='reserved' and not row['remote_id'] and not row['offset']
+                and not row['session_cipher'] and row['publication_state']=='scheduled_local'
+                and row['schedule_state'] not in ('scheduled','running','uploaded')):
+            continue
         metadata=json.loads(row['metadata_snapshot'])
         if row['publication_state']=='published':
             # If YouTube omits the publication time, confirmation is the latest

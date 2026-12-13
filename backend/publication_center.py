@@ -50,7 +50,11 @@ def initialize():
     publishing.initialize()
     policy.initialize()
     notifications.initialize()
-    from backend import manual_media, manual_reminders, publishing_scheduler
+    from backend import (facebook_reels, manual_media, manual_reminders, publishing_scheduler,
+                         tiktok_upload_state, youtube_upload_state)
+    facebook_reels.initialize()
+    youtube_upload_state.initialize()
+    tiktok_upload_state.initialize()
     publishing_scheduler.initialize()
     manual_reminders.initialize()
     manual_media.initialize()
@@ -814,21 +818,28 @@ def _reserve_tiktok(row):
 def _run_youtube(row, attempt, scheduled_at=None):
     """Start once and continue acknowledged chunks; never replay a session."""
     from backend import youtube_upload_service
-    current = youtube_upload_service.start(attempt['id'])
-    for _ in range(400):
-        if current['state'] != 'session_ready':
-            break
-        current = youtube_upload_service.send_next(attempt['id'])
-    return {'attempt': attempt['id'], 'state': current['state']}
+    try:
+        current = youtube_upload_service.start(attempt['id'])
+        for _ in range(400):
+            if current['state'] != 'session_ready':
+                break
+            current = youtube_upload_service.send_next(attempt['id'])
+        return {'attempt': attempt['id'], 'state': current['state']}
+    except Exception as exc:
+        _LOGGER.exception('YouTube execution failed for publication %s', row['id'])
+        raise PublicationError(f'YouTube: {youtube_upload_service.approval_error(exc)}') from None
 
 
 def _run_facebook(row, attempt, scheduled_at=None):
     from backend import facebook_reels
+    labels = {'start': 'iniciar la carga', 'upload': 'subir el video', 'finish': 'finalizar la programacion'}
     for action in ('start', 'upload', 'finish'):
         try:
             facebook_reels.action(attempt['id'], action)
-        except Exception:
-            raise PublicationError('Facebook requiere revision del intento') from None
+        except Exception as exc:
+            _LOGGER.exception('Facebook %s failed for publication %s', action, row['id'])
+            raise PublicationError(
+                f'Facebook: no se pudo {labels[action]}. {facebook_reels.approval_error(exc)}') from None
     return {'attempt': attempt['id'], 'state': 'processing'}
 
 
@@ -884,7 +895,9 @@ def _release_unstarted_attempts(publication_id, platform):
         db.execute('BEGIN IMMEDIATE')
         if platform == 'youtube':
             rows = db.execute("""SELECT id FROM youtube_upload_attempts WHERE publication_id=?
-                AND state='reserved' AND remote_id IS NULL AND offset=0 AND session_cipher IS NULL""",
+                AND state='reserved' AND remote_id IS NULL AND offset=0 AND session_cipher IS NULL
+                AND NOT EXISTS (SELECT 1 FROM publishing_schedules ps WHERE ps.attempt_id=youtube_upload_attempts.id
+                                AND ps.state IN ('running','uploaded'))""",
                 (publication_id,)).fetchall()
             for row in rows:
                 db.execute('DELETE FROM youtube_upload_approvals WHERE attempt_id=?', (row['id'],))

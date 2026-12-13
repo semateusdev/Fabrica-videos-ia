@@ -49,6 +49,7 @@ _APPROVAL_MESSAGES = (
     ('Meta data access has expired', 'El acceso a datos de Meta expiro; vuelve a conectar Facebook.'),
     ('Meta request failed', 'Meta no respondio; reintenta en unos minutos.'),
     ('Meta could not verify this request', 'Meta no pudo verificar la solicitud; reintenta en unos minutos.'),
+    ('Meta outcome is uncertain', 'Meta no confirmo el resultado; revisa el intento antes de reintentar.'),
 )
 
 APPROVAL_FALLBACK = 'Revisa la pagina, sus permisos, la fecha y la verificacion del video.'
@@ -111,12 +112,18 @@ def _path(row):
 
 
 def _occupied(db,account_id,exclude=None):
-    rows=db.execute('''SELECT a.metadata_snapshot,a.finish_started_at,p.state AS publication_state,
-        p.published_at,p.updated_at AS publication_updated_at FROM facebook_reel_attempts a
+    rows=db.execute('''SELECT a.state,a.video_id,a.offset,a.upload_cipher,a.metadata_snapshot,
+        a.finish_started_at,p.state AS publication_state,p.published_at,p.updated_at AS publication_updated_at
+        FROM facebook_reel_attempts a
         LEFT JOIN publications p ON p.id=a.publication_id
         WHERE a.account_id=? AND a.id!=? AND a.state NOT IN ('failed','cancelled')''',(account_id,exclude or '')).fetchall()
     result=[]
     for row in rows:
+        # A reservation that never contacted Meta occupies no real slot. It is
+        # released automatically when its publication is reprogrammed.
+        if (row['state']=='reserved' and not row['video_id'] and not row['offset']
+                and not row['upload_cipher'] and row['publication_state']=='scheduled_local'):
+            continue
         metadata=json.loads(row['metadata_snapshot'])
         if row['publication_state']=='published':
             value=row['published_at'] or row['publication_updated_at']
