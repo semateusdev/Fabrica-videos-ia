@@ -882,12 +882,19 @@ def _release_unstarted_attempts(publication_id, platform):
 def _reset_for_new_attempt(publication_id, platform):
     """Release unstarted attempts and reopen the publication for a new time."""
     released = _release_unstarted_attempts(publication_id, platform)
-    if released:
-        with connect() as db:
-            db.execute("""UPDATE publications SET state='awaiting_authorization',last_error=NULL,updated_at=?
-                WHERE id=? AND state IN ('scheduled_local','manual_action_required','failed')""",
-                (now(), publication_id))
-    return released
+    with connect() as db:
+        row = db.execute('SELECT state,remote_id FROM publications WHERE id=?', (publication_id,)).fetchone()
+        if not row:
+            return False
+        # A local schedule whose upload never reached the platform is only a
+        # local reservation. Reopen it even when no attempt row survives.
+        stale_local = row['state'] == 'scheduled_local' and not row['remote_id']
+        if not released and not stale_local:
+            return False
+        changed = db.execute("""UPDATE publications SET state='awaiting_authorization',last_error=NULL,updated_at=?
+            WHERE id=? AND state IN ('scheduled_local','manual_action_required','failed')
+            AND COALESCE(remote_id,'')=''""", (now(), publication_id))
+        return bool(released or changed.rowcount)
 
 
 @policy.serialize_operation

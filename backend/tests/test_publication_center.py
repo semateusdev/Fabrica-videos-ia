@@ -240,6 +240,30 @@ class PublicationCenterTests(unittest.TestCase):
         self.assertEqual(send.call_count, 2)
         self.assertEqual(result['state'], 'processing')
 
+    def test_schedule_reopens_stale_local_schedule_without_attempt(self):
+        make_channel()
+        self.connect_youtube()
+        self.enable(youtube=publishing.PlatformSettings(enabled=True, account_id='UC1'))
+        item = publication_center.prepare('sample', 'video', ['youtube'])[0]
+        with persistence.connect() as db:
+            db.execute("UPDATE publications SET analysis_state='done' WHERE id=?", (item['id'],))
+        publication_center.authorize(item['id'], confirmed=True, visibility='public', schedule_intent='custom', source='test')
+        with persistence.connect() as db:
+            db.execute("""UPDATE publications SET state='scheduled_local',
+                remote_scheduled_at='2026-01-01T00:00:00+00:00' WHERE id=?""", (item['id'],))
+            self.assertIsNone(db.execute('SELECT 1 FROM youtube_upload_attempts WHERE publication_id=?',
+                                         (item['id'],)).fetchone())
+        when = datetime.now(timezone.utc) + timedelta(days=1)
+        with patch('backend.publication_center._ensure_media', return_value={}), \
+             patch('backend.publication_center._reserve_youtube', return_value={'id': 'new-attempt'}), \
+             patch('backend.publication_center._run_youtube', return_value={'attempt': 'new-attempt', 'state': 'processing'}) as run:
+            result = publication_center.schedule(item['id'], when, confirmed=True)
+        run.assert_called_once()
+        self.assertEqual(result['execution'], 'started')
+        with persistence.connect() as db:
+            state = db.execute('SELECT state FROM publications WHERE id=?', (item['id'],)).fetchone()[0]
+        self.assertEqual(state, 'awaiting_authorization')
+
     def test_destinations_report_ready_and_reasons(self):
         make_channel()
         self.connect_youtube()
