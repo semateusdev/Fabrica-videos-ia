@@ -6,8 +6,9 @@ import threading
 import time
 import uuid
 import sys
+from datetime import datetime, timedelta, timezone
 from backend.adapters.projects import artifacts, details
-from backend.config import ROOT
+from backend.config import PROJECTS, ROOT
 from backend.events import emit, now
 from backend.persistence import connect, initialize
 
@@ -42,6 +43,8 @@ def create(kind, channel, project, source=None, branding=False, parameters=None,
         if stored_snapshot is not None:
             # Recovery keeps the exact snapshot approved when the original job
             # was created, even if the channel changed or was archived since.
+            from backend.channel_registry import initialize as initialize_channels
+            initialize_channels()
             db.execute('BEGIN IMMEDIATE')
             row = db.execute('SELECT id FROM channels WHERE id=?', (channel,)).fetchone()
             if not row:
@@ -156,7 +159,7 @@ class Manager:
         initialize()
         interrupted, adopted = [], []
         with connect() as db:
-            rows = db.execute("SELECT id,state,pid FROM jobs WHERE state IN ('running','queued','cancellation_requested','interrupted')").fetchall()
+            rows = db.execute("SELECT id,state,pid FROM jobs WHERE state IN ('running','cancellation_requested','interrupted')").fetchall()
             for row in rows:
                 alive = bool(row['pid']) and pid_alive(row['pid']) and row['state'] in ('running','cancellation_requested','interrupted')
                 if alive:
@@ -166,7 +169,7 @@ class Manager:
                         db.execute("UPDATE jobs SET state='running',updated_at=? WHERE id=?", (now(), row['id']))
                         adopted.append(row['id'])
                     continue
-                if row['state'] in ('running','queued','cancellation_requested'):
+                if row['state'] in ('running','cancellation_requested'):
                     db.execute("UPDATE jobs SET state='interrupted',updated_at=? WHERE id=?", (now(), row['id']))
                     interrupted.append(row['id'])
         for job_id in adopted:
@@ -174,7 +177,72 @@ class Manager:
         for job_id in interrupted:
             emit(job_id, 'state', {'state': 'interrupted'})
             _notify(lambda notifications, job_id=job_id: notifications.add_job_interrupted(get(job_id)))
+        self._auto_recover_orphans()
         self.thread = threading.Thread(target=self.run, daemon=True); self.thread.start()
+
+    def _auto_recover_orphans(self):
+        """Requeue at most once a new video that died before creating its project.
+
+        Project creation is the first production step, so an absent project
+        directory proves no LLM, ComfyUI or paid request was started. Jobs with
+        an existing project are never replayed automatically.
+        """
+        with connect() as db:
+            rows = db.execute(
+                "SELECT id,channel,project,state,error,parameters,created_at,updated_at FROM jobs "
+                "WHERE kind='new_video' AND state IN ('failed','interrupted') ORDER BY created_at").fetchall()
+        cutoff = timedelta(hours=2)
+        age_limit = timedelta(days=2)
+        for row in rows:
+            try:
+                current = datetime.now(timezone.utc)
+                recent = (current - datetime.fromisoformat(row['updated_at']) <= cutoff and
+                          current - datetime.fromisoformat(row['created_at']) <= age_limit)
+            except (TypeError, ValueError):
+                recent = False
+            if not recent:
+                continue
+            try:
+                parameters = json.loads(row['parameters'] or '{}')
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(parameters, dict):
+                continue
+            interrupted_without_work = row['state'] == 'interrupted' and not (row['error'] or '').strip()
+            if row['state'] == 'failed':
+                if parameters.get('auto_recovery_attempted'):
+                    continue
+                marker = parameters.get('auto_recovery')
+                if isinstance(marker, dict) and marker.get('attempt'):
+                    continue
+                if 'Interrupted' not in (row['error'] or ''):
+                    continue
+            elif not interrupted_without_work:
+                continue
+            text, scenes, duration = parameters.get('text'), parameters.get('scenes'), parameters.get('duration')
+            snapshot = parameters.get('channel_snapshot')
+            if not (isinstance(text, str) and text.strip() and type(scenes) is int and 1 <= scenes <= 20
+                    and type(duration) is int and 1 <= duration <= 60 and isinstance(snapshot, dict)):
+                continue
+            if (PROJECTS / row['channel'] / row['project']).exists():
+                continue
+            if row['state'] == 'interrupted':
+                # Release the active-project uniqueness slot before enqueueing
+                # the replacement. Nothing ran, so no remote result is replayed.
+                with connect() as db:
+                    db.execute("UPDATE jobs SET state='failed',error=?,updated_at=? WHERE id=? AND state='interrupted'",
+                               ('Interrupted; explicit recovery may be requested', now(), row['id']))
+                emit(row['id'], 'state', {'state': 'failed', 'error': 'Interrupted; explicit recovery may be requested'})
+            try:
+                create('new_video', row['channel'], row['project'],
+                       parameters={'text': text.strip(), 'scenes': scenes, 'duration': duration,
+                                   'auto_recovery': {'source_job': row['id'], 'attempt': 1}},
+                       stored_snapshot=snapshot)
+            except (LookupError, ValueError, OSError, sqlite3.Error):
+                continue
+            with connect() as db:
+                db.execute('UPDATE jobs SET parameters=?,updated_at=? WHERE id=?',
+                           (json.dumps({**parameters, 'auto_recovery_attempted': True}), now(), row['id']))
 
     def _live_job(self):
         with connect() as db:

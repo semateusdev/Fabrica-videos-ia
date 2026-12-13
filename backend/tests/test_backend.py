@@ -113,6 +113,73 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(params['project_channel_snapshot'], original_snapshot)
         self.assertEqual(params['channel_snapshot']['id'], 'colombia_antano')
 
+    def test_restart_auto_recovers_orphan_new_video_once(self):
+        import json
+        from backend import channel_registry, persistence
+        channel_registry.initialize()
+        snapshot = {'id':'colombia_antano', 'name':'Colombia de anta\u00f1o', 'revision':7, 'strategy':'direct_t2v'}
+        original = jobs.create('new_video', 'colombia_antano', 'auto_orphan',
+                               parameters={'text':'Tema hu\u00e9rfano', 'scenes':2, 'duration':5,
+                                           'channel_snapshot':snapshot})
+        jobs.update(original['id'], 'failed', 'Interrupted; explicit recovery may be requested')
+        with patch('backend.jobs.PROJECTS', Path(self.temp.name)), patch('backend.jobs.threading.Thread'):
+            jobs.Manager().start()
+        with persistence.connect() as db:
+            recovered = db.execute('SELECT * FROM jobs WHERE project=? AND id!=?',
+                                   ('auto_orphan', original['id'])).fetchall()
+        self.assertEqual(len(recovered), 1)
+        params = json.loads(recovered[0]['parameters'])
+        self.assertEqual(params['text'], 'Tema hu\u00e9rfano')
+        self.assertEqual(params['auto_recovery']['source_job'], original['id'])
+        self.assertTrue(json.loads(jobs.get(original['id'])['parameters'])['auto_recovery_attempted'])
+        with patch('backend.jobs.PROJECTS', Path(self.temp.name)), patch('backend.jobs.threading.Thread'):
+            jobs.Manager().start()
+        with persistence.connect() as db:
+            recovered = db.execute('SELECT id FROM jobs WHERE project=? AND id!=?',
+                                   ('auto_orphan', original['id'])).fetchall()
+        self.assertEqual(len(recovered), 1)
+
+    def test_restart_does_not_replay_old_orphan(self):
+        from backend import channel_registry, persistence
+        channel_registry.initialize()
+        snapshot = {'id':'colombia_antano', 'name':'Colombia de anta\u00f1o', 'revision':7, 'strategy':'direct_t2v'}
+        original = jobs.create('new_video', 'colombia_antano', 'old_orphan',
+                               parameters={'text':'Tema antiguo', 'scenes':2, 'duration':5,
+                                           'channel_snapshot':snapshot})
+        jobs.update(original['id'], 'failed', 'Interrupted; explicit recovery may be requested')
+        with persistence.connect() as db:
+            db.execute("UPDATE jobs SET created_at='2020-01-01T00:00:00+00:00' WHERE id=?", (original['id'],))
+        with patch('backend.jobs.PROJECTS', Path(self.temp.name)), patch('backend.jobs.threading.Thread'):
+            jobs.Manager().start()
+        with persistence.connect() as db:
+            count = db.execute('SELECT COUNT(*) FROM jobs WHERE project=?', ('old_orphan',)).fetchone()[0]
+        self.assertEqual(count, 1)
+
+    def test_restart_preserves_queued_jobs(self):
+        job = jobs.create('new_video', 'colombia_antano', 'queued_survives')
+        with patch('backend.jobs.threading.Thread'):
+            jobs.Manager().start()
+        self.assertEqual(jobs.get(job['id'])['state'], 'queued')
+
+    def test_restart_requeues_interrupted_orphan_without_project(self):
+        import json
+        from backend import channel_registry, persistence
+        channel_registry.initialize()
+        snapshot = {'id':'colombia_antano', 'name':'Colombia de anta\u00f1o', 'revision':7, 'strategy':'direct_t2v'}
+        original = jobs.create('new_video', 'colombia_antano', 'interrupted_orphan',
+                               parameters={'text':'Tema interrumpido', 'scenes':2, 'duration':5,
+                                           'channel_snapshot':snapshot,
+                                           'auto_recovery':{'source_job':'old', 'attempt':1}})
+        jobs.update(original['id'], 'running')
+        jobs.update(original['id'], 'interrupted')
+        with patch('backend.jobs.PROJECTS', Path(self.temp.name)), patch('backend.jobs.threading.Thread'):
+            jobs.Manager().start()
+        with persistence.connect() as db:
+            recovered = db.execute('SELECT * FROM jobs WHERE project=? AND id!=?',
+                                   ('interrupted_orphan', original['id'])).fetchall()
+        self.assertEqual(len(recovered), 1)
+        self.assertEqual(recovered[0]['state'], 'queued')
+
     def test_media_escape(self):
         from backend.adapters.projects import media_path
         with self.assertRaises(Exception): media_path(Path(self.temp.name), '../secret.mp4')
