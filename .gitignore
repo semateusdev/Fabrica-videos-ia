@@ -12,6 +12,9 @@ frontend/dist/
 frontend/coverage/
 frontend/screenshots/
 
+# Desktop launcher build output (source and build script are versioned).
+/Fabrica de Videos.exe
+
 llm_spending.sqlite3*
 *.bak_hybrid
 *.bak_refactor

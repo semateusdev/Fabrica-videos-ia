@@ -46,6 +46,26 @@ def _term_in(text, term):
 def _has_any(text, terms):
     return any(_term_in(text, term) for term in terms or ())
 
+_YEAR_CONTEXT = re.compile(
+    r'(?<![a-z0-9])(?:year|ano|anos|in|around|circa|ca|by|since|from|hacia|en|desde|del)\s+'
+    r'([1-9]\d{0,3})(?!\d)(?!\s*(?:seconds?|secs?|minutes?|mins?|hours?|days?|frames?|fps|'
+    r'pixels?|px|mm|cm|meters?|metres?|kilometers?|people|persons?|words?|scenes?)\b)'
+)
+_YEAR_ERA = re.compile(
+    r'(?<![\d.])([1-9]\d{0,3})(?!\d)\s*(?:ad|ce|bce|bc|d\.?\s*c\.?|a\.?\s*c\.?)(?![a-z])'
+)
+_BARE_YEAR = re.compile(
+    r'(?<![\d.])([1-9]\d{2,3})(?!\d)(?!\s*(?:p|px|fps|hz|mm|cm|km|k|x|'
+    r'seconds?|secs?|minutes?|mins?|hours?|days?|frames?|pixels?|meters?|metres?|'
+    r'kilometers?|people|persons?|words?|scenes?)\b)'
+)
+
+def _has_explicit_year(text):
+    normalized = _normal_text(text)
+    return any(1 <= int(match.group(1)) <= 9999
+               for pattern in (_YEAR_CONTEXT, _YEAR_ERA, _BARE_YEAR)
+               for match in pattern.finditer(normalized))
+
 def configured_regions(config):
     regions = config.get('regions')
     return regions if isinstance(regions, dict) else {}
@@ -124,7 +144,7 @@ def audit_colombia_prompts(plan, prompts, topic=''):
             missing.append(f'al menos {minimum_words} palabras de detalle concreto')
         if not _has_any(normalized, place_terms):
             missing.append('un lugar o región colombiana reconocible')
-        if not _has_any(normalized, terms.get('period', [])):
+        if not _has_any(normalized, terms.get('period', [])) and not _has_explicit_year(text):
             missing.append('una época o periodo explícito')
         if not _has_any(normalized, terms.get('materials', [])):
             missing.append('materiales, arquitectura o entorno local')

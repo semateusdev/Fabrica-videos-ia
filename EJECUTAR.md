@@ -9,6 +9,18 @@ cd "$env:USERPROFILE\Comfy-auto"
 
 El lanzador usa el Python existente en `.venv-lora`. Ollama y ComfyUI deben estar disponibles para producción. El modelo remoto necesita `OPENROUTER_API_KEY`; la investigación externa es opcional. No descarga modelos ni inicia servicios automáticamente.
 
+## Inicio de escritorio
+
+Haz doble clic en `Fabrica de Videos.exe` en la raíz del proyecto. El lanzador reutiliza los servicios que ya estén activos o inicia el backend en `127.0.0.1:8765` y la interfaz Angular en `127.0.0.1:4200`; espera a que ambos respondan y abre el navegador. Si falla, muestra el motivo y la carpeta del registro.
+
+Los servicios siguen activos si cierras la ventana del lanzador. Usa **Detener fábrica** para apagarlos. Los registros y scripts de arranque temporales están en `%TEMP%\FabricaVideos`. El lanzador reutiliza ComfyUI si ya responde; si no, inicia la instalación local de Comfy Desktop y espera hasta 180 segundos a que esté listo. Si no puede iniciarlo, abre igualmente la interfaz con una advertencia visible. No inicia Ollama, no descarga modelos y no modifica proyectos ni medios.
+
+Para recompilarlo tras cambiar el lanzador:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\launcher\build.ps1
+```
+
 ## Colombia de Antano
 
 ```powershell

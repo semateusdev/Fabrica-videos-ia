@@ -40,6 +40,12 @@ def finish_colombia(job_id, row):
 def safe_error(exc):
     """Return public, sanitized diagnostics without leaking provider responses or paths."""
     text = str(exc)
+    if text.startswith('La validación visual de Colombia falló:'):
+        detail = text.split(':', 1)[1].strip()
+        return 'El plan creativo no pasó la validación visual de Colombia: ' + detail + ' No se generó ningún video.'
+    creative_errors = {'Creative plan has incorrect scene count or IDs': 'El plan creativo no tiene la cantidad de escenas solicitada.', 'Prompt count or IDs differ from plan': 'Los prompts no coinciden con las escenas del plan.', 'Empty scene action, narration or prompt': 'El plan creativo contiene una escena vacía o incompleta.'}
+    if text in creative_errors:
+        return creative_errors[text] + ' No se generó ningún video.'
     if 'narration cannot fit without exceeding' in text:
         return 'La narración no cabe en el video sin superar el límite de velocidad. Revisa audio/recovery.json y acorta el texto o amplía la duración.'
     if 'Narration exceeds the delivery duration' in text or 'Invalid narration timing' in text:

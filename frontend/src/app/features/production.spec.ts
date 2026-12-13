@@ -58,4 +58,20 @@ describe('production timing summary', () => {
     expect(text).toContain('recovery_backups/');
     fixture.destroy();
   });
+
+  it('shows creative validation details instead of a generic failure', () => {
+    const message='El plan creativo no pas\\u00f3 la validaci\\u00f3n visual de Colombia: la escena 1 no incluye una \\u00e9poca o periodo expl\\u00edcito. No se gener\\u00f3 ning\\u00fan video.';
+    const jobs = signal([{id:'creative',channel:'c',project:'uno',kind:'new_video',state:'failed',created_at:'2026-12-09T00:00:00Z',updated_at:'2026-12-09T00:10:00Z',error:message,source:null,branding:false}]);
+    const store = {jobs, refreshJobs:()=>{}};
+    TestBed.configureTestingModule({imports:[ProductionComponent],providers:[provideHttpClient(),provideRouter([]),{provide:FactoryStore,useValue:store}]});
+    const fixture = TestBed.createComponent(ProductionComponent);
+    fixture.componentInstance.selected.set(jobs()[0]);
+    fixture.componentInstance.current.set(jobs()[0]);
+    fixture.detectChanges();
+    const text = fixture.nativeElement.textContent;
+    expect(text).toContain('validaci\\u00f3n visual de Colombia');
+    expect(text).toContain('escena 1');
+    expect(text).toContain('No se gener\\u00f3 ning\\u00fan video');
+    fixture.destroy();
+  });
 });

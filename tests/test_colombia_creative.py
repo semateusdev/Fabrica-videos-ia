@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from colombia_creative import (audit_colombia_prompts, detect_region, load_prompt_config,
-                               prepare, visual_guidance)
+                               prepare, visual_guidance, _has_explicit_year)
 import colombia_creative
 
 class CreativeTests(unittest.TestCase):
@@ -63,5 +63,21 @@ class CreativeTests(unittest.TestCase):
         self.assertEqual(audit['scenes'][0]['status'], 'passed')
         with self.assertRaisesRegex(ValueError, 'validación visual de Colombia falló'):
             audit_colombia_prompts(plan, {'scenes':[{'id':1,'prompt_en':'A woman walks through a market.'}]}, 'Bogotá')
+
+    def test_explicit_years_from_year_one_are_periods(self):
+        self.assertTrue(_has_explicit_year('Bogotá in 1884.'))
+        self.assertTrue(_has_explicit_year('Bogotá in year 1.'))
+        self.assertTrue(_has_explicit_year('Bogotá in 1 AD.'))
+        self.assertTrue(_has_explicit_year('Bogotá in 500.'))
+        self.assertFalse(_has_explicit_year('The shot lasts 7 seconds at 1080p.'))
+
+    def test_prompt_audit_accepts_explicit_year(self):
+        plan = {'setting':'Bogotá, 1884', 'visual_style':'archival film', 'continuity':'same woman',
+                'scenes':[{'id':1,'action':'A woman walks','narration_es':'Camina.'}]}
+        for period in ('1884', 'year 1', '1 AD'):
+            prompt = ('A woman in a long wool skirt and linen blouse carries a basket through a cobblestone street in Bogotá in ' + period + '. '
+                      'Whitewashed adobe walls, carved wooden doors and clay roof tiles frame the shot in soft morning light while her skirt moves with each step.')
+            audit = audit_colombia_prompts(plan, {'scenes':[{'id':1,'prompt_en':prompt}]}, 'Bogotá')
+            self.assertEqual(audit['scenes'][0]['status'], 'passed')
 
 if __name__ == '__main__': unittest.main()

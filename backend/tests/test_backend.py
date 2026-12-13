@@ -96,6 +96,15 @@ class BackendTests(unittest.TestCase):
             worker.finish_colombia(job['id'], job)
             self.assertEqual(export.call_count, 1)
             self.assertEqual(jobs.get(job['id'])['state'], 'cancelled')
+
+    def test_creative_validation_error_is_explained(self):
+        from backend.worker import safe_error
+        message = safe_error(ValueError('La validación visual de Colombia falló: la escena 1 no incluye una época o periodo explícito'))
+        self.assertIn('plan creativo', message)
+        self.assertIn('escena 1', message)
+        self.assertIn('No se generó ningún video', message)
+        self.assertIn('cantidad de escenas', safe_error(ValueError('Creative plan has incorrect scene count or IDs')))
+
     def test_sanitized_network_error(self):
         import requests
         from backend.worker import safe_error
